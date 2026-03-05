@@ -1,0 +1,39 @@
+\begin{table}[H]
+    \centering
+    \fontsize{13pt}{15.6pt}\selectfont
+    \begin{tabular}{|p{1cm}|p{2cm}|p{3.5cm}|p{3cm}|p{2cm}|p{2cm}|}
+        \hline
+        {\centering \textbf{ID}\par} & \textbf{Field} & \textbf{Description}                       & \textbf{Data type} & \textbf{Key}                          & {\centering \textbf{Not null}\par} \\
+
+        \hline
+        {\centering 1\par}           & id             & User’s id in database                      & varchar(50)        & Primary key – automatically generated & {\centering X\par}                 \\
+
+        \hline
+        {\centering 2\par}           & clerk\_id      & Id link to user in clerk service           & varchar(50)        & Unique                                & {\centering X\par}                 \\
+
+        \hline
+        {\centering 3\par}           & email          & User’s email                               & varchar(50)        & Unique                                & {\centering X\par}                 \\
+
+        \hline
+        {\centering 4\par}           & role           & User’s role                                & varchar(10)        &                                       & {\centering X\par}                 \\
+
+        \hline
+        {\centering 5\par}           & name           & User’s name                                & varchar(100)       &                                       & {\centering X\par}                 \\
+
+        \hline
+        {\centering 6\par}           & avatar\_id     & Id link to avatar image stored in database & varchar(50)        & Unique                                & {\centering X\par}                 \\
+
+        \hline
+        {\centering 7\par}           & bio            & User’s bio                                 & varchar(50)        &                                       & {\centering X\par}                 \\
+
+        \hline
+        {\centering 8\par}           & created\_at    & Created time                               & float              &                                       & {\centering X\par}                 \\
+
+        \hline
+        {\centering 9\par}           & updated\_at    & Updated time                               & float              &                                       &                                    \\
+
+        \hline
+    \end{tabular}
+    \caption{Users entity}
+    \label{tab:placeholder}
+\end{table}

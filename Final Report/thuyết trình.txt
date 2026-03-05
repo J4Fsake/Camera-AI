@@ -1,0 +1,155 @@
+Xin chào các thầy, em tên là Hà Hữu Thắng.
+
+Hôm nay em xin báo cáo về đề tài xây dựng ứng dụng AI giám sát an ninh và báo động.
+
+*************
+
+Đầu tiên, em xin giới thiệu về mục tiêu của đề tài.
+
+Đề tài này gồm có 4 mục tiêu chính là Xây dựng mô hình AI nhận diện người và mô hình AI nhận diện khuôn mặt. Tiếp đến là xây hệ thống quản lý camera có tích hợp AI. Cuối cùng là xây dựng website để người dùng có thể tương tác dễ dàng hơn.
+
+Để đạt được các mục tiêu này, thì em đã thực hiện lần lượt các bước như là: Thu thập dữ liệu, Xử lý dữ liệu, Huấn Luyện và đánh giá mô hình, xây dựng hệ thống quản lý camera, xây dựng website.
+
+*************
+
+Tiếp đến em xin giới thiệu về quá trình thu thập và xử lý dữ liệu của em.
+
+Dữ liệu được em lấy từ bộ dataset COCO 2017 của microsoft.
+
+Bộ dữ liệu này bao gồm hơn 164k ảnh và gần 900k annotations của hơn 80 vật thể khác nhau.
+
+Và trong đó có khoảng 64k là ảnh người.
+
+Quá trình xử lý dữ liệu của em gồm có 2 phần:
+
+Phần đầu là xử lý dữ liệu cho Yolo
+
+Phần hai là xử lý dữ liệu cho MobileNet
+
+Nhìn chung phần xử lý dữ liệu cho 2 mô hình đều có chung một mục đích là chuyển đổi dữ liệu về đúng định dạng mà mô hình cần.
+
+*************
+
+Tiếp đến em xin trình bày về kiến trúc của Yolo-v11
+
+Tổng quát thì yolo-v11 sẽ gồm có 3 phần chính là Yolo Backbone, Neck và Detection heads.
+
+Mỗi phần sẽ đảm nhận nhiệm vụ khác nhau:
+
+Yolo Backbone dùng để trích xuất đặc trưng từ ảnh đầu vào.
+
+Neck sẽ có nhiệm vụ kết hợp các đặc trưng lại với nhau giúp cho mô hình nhận diện được đa dạng các vật thể như là vật thể nhỏ, vật thể trung bình và vật thể to.
+
+Cuối cùng là Detection Heads, phần này có vai trò dự đoán bounding box, phân loại class của vật thể và phân biệt giữa vật thể và background.
+
+Trong quá trình huấn luyện thì yolo sẽ sử dụng thuật toán lan truyền ngược để học các đặc trưng tốt hơn.
+
+*************
+
+Thì em cũng xin nói rõ hơn về thuật toán lan truyền ngược, vì đây là thuật toán quan trọng được sử dụng nhiều trong các mô hình huấn luyện mạng nơ-ron nhân tạo. Mục tiêu của thuật toán
+là tối ưu các trọng số và độ lệch bias sao cho hàm mất mát được giảm thiểu.
+
+Cách vận hành của thuật toán lan truyền ngược là:
+- Đầu tiên dữ liệu sẽ lan truyền xuôi qua các lớp.
+- tiếp đến sẽ tính toán độ mất mát giữa dữ liệu đúng và dữ liệu dự đoán hay còn gọi là hàm mất mát
+- tiếp theo chúng ta sẽ sử dụng lan truyền ngược từ lớp output quay lại các lớp trước đó để xác định mỗi trọng số thay đổi bao nhiêu thì sẽ giảm loss.
+- Cuối cùng là sử dụng Gradient Descent để cập nhật lại các trọng số
+
+*************
+
+Tiếp đến em sẽ giới thiệu về phần finetuning và training mô hình yolo
+
+Sau nhiều lần thực hiện train yolo thì em đã xác định được giá trị của các hyper parameters mà tại đó mô hình đạt được kết quả tốt nhất với dữ liệu đầu vào không đổi.
+
+Và đây chính là sơ đồ minh họa cho quá trình finetune và huấn luyện mô hình.
+
+Thì để huấn luyện mô hình chúng ta sẽ cần chuẩn bị dataset đã được xử lý.
+
+Tiếp đến chúng ta cần thực hiện tăng cường dữ liệu, để dữ liệu đa dạng hơn, giúp mô hình học được nhiều đặc trưng hơn từ dữ liệu.
+
+Rồi tiếp theo chúng ta sẽ thực hiện load mô hình pretrained và sử dụng các tham số hyper như trên hình và tiến hành huấn luyện.
+
+Lúc này mô hình sẽ thực hiện huấn luyện qua từng epoch, bằng cách thực hiện lần lượt forward pass -> dự đoán -> tính toán mất mát -> lan truyền ngược -> cập nhật trọng số
+
+Thì sau quá trình huấn luyện, em đã thực hiện đánh giá mô hình như trên ảnh.
+
+*************
+
+Tiếp theo em sẽ trình bày về kiến trúc của mô hình SSD MobileNet V2
+
+Tổng quát thì MobileNet sẽ gồm có 4 phần chính là Backbone, Multi-scale feature map, SSD extra layers, detection heads
+
+Mỗi phần sẽ giữ một nhiệm vụ quan trọng như là:
+
+Backbone sẽ đảm nhiệm nhiệm vụ trích xuất đặc trưng từ dữ liệu đầu vào.
+
+Multi-scale Feature maps: Giúp mô hình giữ được các feature nông và các feature sâu.
+
+SSD extra layer: mở rộng khả năng detect object ở nhiều scale hơn.
+
+Detection Heads: Dự đoán offset của bounding box so với anchor và Dự đoán xác suất class cho mỗi anchor box
+
+Tương tự như yolo, MobileNet cũng sử dụng thuật toán lan truyền ngược để có thể học tốt hơn các đặc trưng.
+
+*************
+
+Tiếp theo em sẽ trình bày phần finetune và huấn luyện của mô hình mobileNet
+
+Sau nhiều lần thực hiện huấn luyện thì em đã tìm ra các tham số hyper parameters giúp mô hình đạt được kết quả tốt nhất như trên hình
+
+Để huấn luyện mô hình MobileNet chúng ta cần chuẩn bị dataset đã được xử lý trước, bước xử lý đã được em giới thiệu ở các slide trước đó.
+
+Chúng ta sẽ tạo mô hình mobileNet và load file trọng số pretrained, tiếp đến là sử dụng các hyper parameters như trên hình để finetuning mô hình.
+
+Sau đó thực hiện huấn luyện mô hình, mô hình sẽ thực hiện lần lượt các bước như forward pass, dự đoán, tính toán mất mát, lan truyền ngược, cập nhật trọng số, đánh giá trên tập validation,
+
+cập nhật learning rate sau từng epoch.
+
+
+*************
+
+Về phần nhận diện khuôn mặt em đã kết hợp RetinaFace kết hợp với ArcFace để thực hiện.
+
+Tổng quan quy trình nhận diện khuôn mặt sẽ gồm có 2 phần là phát hiện khuôn mặt và nhận diện khuôn mặt.
+
+Cụ thể thì, ảnh đầu vào sẽ được đưa vào RetinaFace để phát hiện khuôn mặt, RetinaFace sẽ đưa ra vị trí của khuôn mặt và các điểm đặc trưng.
+
+Sau đó khuôn mặt sẽ được căn chỉnh và đưa vào ArcFace. ArcFace sẽ trích xuất đặc trưng của khuôn mặt hiện tại và các khuôn mặt đã biết để xác định danh tính.
+
+Phương pháp dùng để xác định danh tính của ArcFace là sử dụng Cosine Similarity để so sánh các vector của các khuôn mặt, góc giữa 2 khuôn mặt càng nhỏ thì tức là 2 khuôn mặt này là của cùng
+
+một người, còn ngược lại góc giữa 2 khuôn mặt càng lớn thì chứng tỏ chúng thuộc về 2 người khác nhau.
+
+*************
+
+Em đã xây dựng camera Server, đây là hệ thống xử lý các frame được gửi từ các camera, lưu kết quả và có thể trình chiếu video nếu người dùng yêu cầu.
+
+Chức năng chính của hệ thống này là nó có thể stream video trực tiếp từ các camera, xử lý các frame trong thời gian thực, thực hiện phân tích AI, lưu trữ ảnh và video, báo động khi phát hiện bất thường
+
+Database của hệ thống này dùng để lưu trữ ảnh, video, khuôn mặt quen thuộc và embedding của các khuôn mặt quen thuộc.
+
+*************
+
+Về phần website thì có em đã xây dựng các tính năng riêng cho admin và user
+
+các tính năng của user như là: bảo mật, quản lý profile, quản lý camera, nhắn tin với admin, quản lý kho lưu trữ và cấp quyền
+
+các tính năng của admin như là: quản lý user, quản lys camera, quản lý tin nhắn user, xem báo cáo.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

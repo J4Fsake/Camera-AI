@@ -1,0 +1,29 @@
+% Bắt đầu của trang "INTRODUCTION"
+
+\newpage
+\pagenumbering{arabic}  % Đánh số trang như bình thưởng (số Ả Rập)
+\pagestyle{main}
+\markboth{INTRODUCTION}{}
+\setcounter{page}{1}    % Set số của trang bắt đầu
+\chapter*{INTRODUCTION}
+\addcontentsline{toc}{chapter}{INTRODUCTION}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        With the rapid development of artificial intelligence and computer vision technologies, modern security surveillance systems have evolved far beyond traditional motion sensors or simple alarms. Intelligent systems today are capable of not only detecting unauthorized intrusions but also identifying whether the intruder is a known or unknown individual. Such capabilities play a crucial role in improving the safety of homes, offices, and public facilities.
+    }
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        In this thesis, we propose an AI-based surveillance system that integrates two main functions: intrusion detection and stranger recognition. The intrusion detection module continuously monitors visual data from surveillance cameras and automatically identifies abnormal human activities or unauthorized entries. Once an intrusion is detected, the system activates the recognition module to verify the identity of the person based on the facial information stored. If the detected person is not found in the existing database, the system classifies them as a “stranger” and immediately triggers an alert to the user.
+    }
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Our approach combines lightweight object detection and face recognition models to ensure real-time performance while reducing computational and memory requirements. The face recognition component is designed to work effectively with limited training data-sometimes from a single image per person-making it practical for real-world deployment. In addition, the system records the frequency and duration of stranger appearances, allowing further analysis of suspicious or loitering behavior.
+    }
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The system’s inputs include image datasets for model training and real-time video streams for detection and recognition. The expected output is an automated warning and identity label for each detected person: recognized individuals are marked with their names, while unrecognized faces are flagged as potential intruders and stored for future verification or security response.
+    }
+}
+
+% Kết thúc của trang "INTRODUCTION"
