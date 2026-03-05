@@ -1,0 +1,656 @@
+\newpage
+\chapter*{CHAPTER 3: AI IMPLEMENTATION}
+\addcontentsline{toc}{chapter}{CHAPTER 3: AI IMPLEMENTATION}
+\stepcounter{chapter}
+\markboth{CHAPTER 3: AI IMPLEMENTATION}{}
+
+\section{Dataset Introduction}
+
+\subsection{Coco Dataset 2017}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    The COCO (Common Objects in Context) 2017 dataset is a large-scale dataset widely used in computer vision tasks such as object detection, segmentation, and image captioning. It contains more than 200,000 images and 80 object categories, each annotated with bounding boxes and segmentation masks. The diversity and quality of COCO annotations make it an essential benchmark for training and evaluating deep learning models in real-world scenarios \cite{lin_microsoft_2015}.
+}
+
+\subsection{Dataset Preprocessing: Person Class Selection}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    For this research, the dataset was filtered to focus only on the person category. From the original COCO 2017 dataset, a total of 64,115 images containing human instances and 262,465 annotations corresponding to person bounding boxes were extracted. A visualization chart was generated to illustrate the distribution of bounding boxes per image, showing that most images contain between one and five human instances, with a small number of images containing a higher density of people.
+}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/bbox per image.png}
+    \caption{Chart show number of boxes per image}
+    \label{fig:Chart show number of boxes per image}
+\end{figure}
+
+\subsection{Dataset Sampling and Splitting}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    To optimize training time and computational resources, only 20\% of the filtered dataset was used for the experiments. This subset was divided into three parts training, validation, and testing, ensuring that the data remained balanced and representative of the overall distribution. This approach maintains the dataset’s diversity while allowing efficient model development and evaluation.
+}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    After filtering and sampling the dataset, a total of 12,824 images containing only the person class were obtained. To ensure proper model training, validation, and testing, the dataset was divided into three subsets following the standard ratio of 80%, 10%, and 10%.
+}
+
+\subsection{Conversion of Annotations to YOLO Labels}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    To train a YOLO model, the dataset annotations must be converted into YOLO’s specific label format \cite{redmon_you_2015}. Each image in the dataset requires a corresponding \texttt{.txt} label file containing one line for each object detected in the image. Each line follows the format:
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \text{class\_id},\ x_{\text{center}},\ y_{\text{center}},\ \text{width},\ \text{height}
+        \label{eq:yolo_label_format}
+    \end{equation}
+}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    where all coordinates are normalized by the image dimensions, resulting in values between 0 and 1.
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{itemize}
+        \item class\_id: the index of the object class
+        \item \textbf{$x_{center}$, $y_{center}$}: the normalized coordinates of the object’s bounding box center
+        \item width, height: the normalized width and height of the bounding box
+    \end{itemize}
+}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    The conversion process starts from the COCO 2017 annotation file in JSON format, which stores bounding box coordinates as $(x_{min}, y_{min}, width, height)$ in pixels \cite{lin_microsoft_2015}. These are transformed into YOLO’s format using the following formulas:
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \begin{aligned}
+            width  & = \frac{width}{image\_width},
+            \qquad
+            height & = \frac{height}{image\_height}
+        \end{aligned}
+        \label{eq:yolo_wh_norm}
+    \end{equation}
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \begin{aligned}
+            x_{center} & = \frac{x_{min} + \frac{width}{2}}{image\_width},
+            \qquad
+            y_{center} & = \frac{y_{min} + \frac{height}{2}}{image\_height}
+        \end{aligned}
+        \label{eq:yolo_center}
+    \end{equation}
+}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    Each converted annotation is saved as a text file sharing the same name as its image file (\texttt{1532.jpg} → \texttt{1532.txt}). This format ensures compatibility with YOLO’s training pipeline, allowing the model to efficiently parse and learn object localization and classification.
+}
+
+\justifying
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    Each converted annotation is saved as a text file sharing the same name as its image file ( \texttt{1532.jpg} → \texttt{1532.txt}). This format ensures compatibility with YOLO’s training pipeline, allowing the model to efficiently parse and learn object localization and classification.
+}
+
+\section{Model Implementation}
+
+\subsection{YOLO-v11}
+
+\subsubsection{Data Loading and Configuration}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        YOLO uses a configuration file (\texttt{data.yaml}) to specify dataset-related parameters required during training, including paths, class definitions, and the number of object categories \cite{redmon_you_2015}.
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Paths to training and validation images (\texttt{train/images}, \texttt{validation/images})
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Number of classes (\texttt{nc})
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Class names (\texttt{names})
+          }
+\end{itemize}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Each image must have a corresponding label file in YOLO (\texttt{.txt}) format.
+    }
+}
+
+\subsubsection{Model Initialization}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The YOLO model is initialized from a pretrained checkpoint (\texttt{yolo11n.pt}), which follows a unified architecture consisting of three main components \cite{redmon_you_2015}:
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont\bfseries Backbone:}
+          {\fontsize{13pt}{15.6pt}\selectfont
+          responsible for extracting hierarchical feature representations from the input image.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont\bfseries Neck:}
+          {\fontsize{13pt}{15.6pt}\selectfont
+          designed to aggregate and fuse multi-scale feature maps to improve detection performance for objects of varying sizes.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont\bfseries Head:}
+          {\fontsize{13pt}{15.6pt}\selectfont
+          outputs bounding box coordinates, objectness confidence scores, and class probabilities for each detected object.
+          }
+\end{itemize}
+
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The output layers are adjusted to match the number of classes in \texttt{data.yaml}.
+    }
+}
+
+\subsubsection{Data Preprocessing and Augmentation}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Images are resized to a fixed size (\texttt{imgsz=640}).
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Augmentation is applied, such as horizontal/vertical flips, mosaic, mixup, and color jitter.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Images and labels are converted into PyTorch tensors for model input.
+          }
+\end{itemize}
+
+\subsubsection{Forward Pass}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        For each batch (\texttt{batch=32}):
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          The backbone extracts feature maps.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          The neck combines multi-scale features.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          The head outputs predictions:
+          }
+
+          \hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+              \begin{equation}
+                  \mathcal{L} = \mathcal{L}_{box} + \mathcal{L}_{obj} + \mathcal{L}_{cls}
+                  \label{eq:yolo_loss_1}
+              \end{equation}
+          }
+\end{itemize}
+
+\subsubsection{Loss Calculation}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        YOLO employs a composite loss function that jointly optimizes bounding box localization, objectness confidence, and class prediction during training \cite{redmon_you_2015}:
+    }
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \mathcal{L} = \mathcal{L}_{box} + \mathcal{L}_{obj} + \mathcal{L}_{cls}
+        \label{eq:yolo_loss}
+    \end{equation}
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          $\mathcal{L}_{box}$: localization loss measuring the difference between predicted and ground truth bounding boxes.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          $\mathcal{L}_{obj}$: objectness loss evaluating whether an object exists in the predicted box.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          $\mathcal{L}_{cls}$: classification loss evaluating predicted class probabilities.
+          }
+\end{itemize}
+
+\subsubsection{Backward Pass}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Gradients of the loss are computed and model weights are updated using an optimizer (SGD or AdamW) \cite{redmon_you_2015}.
+    }
+}
+
+\subsubsection{Validation and Metrics}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        After each training epoch, the model performance is evaluated on the validation set using standard object detection metrics defined in the COCO evaluation protocol, including Precision, Recall, and Mean Average Precision (mAP@0.5 and mAP@0.5:0.95) \cite{lin_microsoft_2015}.
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Precision and Recall
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Mean Average Precision (mAP@0.5 and mAP@0.5:0.95)
+          }
+\end{itemize}
+
+\subsubsection{Checkpointing}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The model periodically saves checkpoints, including the best-performing weights, which can be used for inference or further fine-tuning.
+    }
+}
+
+\subsubsection{Output}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        At the end of training, the following files are generated in the \texttt{runs/detect/train} directory:
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          \texttt{weights/best.pt}: model with the best validation performance.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          \texttt{weights/last.pt}: model from the last epoch.
+          }
+
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Training plots: loss curves and metrics over epochs.
+          }
+\end{itemize}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The overall pipeline for dataset preparation, label conversion, fine-tuning, and training of the YOLO-v11 model is illustrated in the flowchart below.
+    }
+}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[node distance=1.8cm, >=latex, scale=0.95, every node/.style={scale=0.95}]
+
+        % Define styles
+        \tikzstyle{startstop} = [rectangle, rounded corners, minimum width=3.5cm, minimum height=1cm, text centered, draw=black, fill=gray!15]
+        \tikzstyle{process} = [rectangle, minimum width=4cm, minimum height=1cm, text centered, draw=black, fill=blue!10]
+        \tikzstyle{io} = [trapezium, trapezium left angle=70, trapezium right angle=110, minimum width=4cm, minimum height=1cm, text centered, draw=black, fill=orange!10]
+        \tikzstyle{arrow} = [thick,->,>=stealth]
+
+        % Nodes
+        \node (start) [startstop] {Start};
+        \node (data) [io, below of=start] {Dataset (COCO 2017 filtered: Person) \cite{lin_microsoft_2015}};
+        \node (prep) [process, below of=data] {Preprocessing and Label Conversion};
+        \node (split) [process, below of=prep] {Train/Val/Test Split (80/10/10)};
+        \node (train) [process, below of=split] {YOLO Training (Using Ultralytics Library) \cite{redmon_you_2015}};
+        \node (eval) [process, below of=train] {Model Evaluation (Accuracy, F1, mAP)};
+        \node (deploy) [startstop, below of=eval] {Deployment and Real-time Testing};
+
+        % Arrows
+        \draw [arrow] (start) -- (data);
+        \draw [arrow] (data) -- (prep);
+        \draw [arrow] (prep) -- (split);
+        \draw [arrow] (split) -- (train);
+        \draw [arrow] (train) -- (eval);
+        \draw [arrow] (eval) -- (deploy);
+
+    \end{tikzpicture}
+    \caption{Workflow of YOLO training process}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|l|c|}
+        \hline
+        \textbf{Hyper-parameter} & \textbf{Value} \\ \hline
+        Train ratio              & 80\%           \\ \hline
+        Validation ratio         & 10\%           \\ \hline
+        Test ratio               & 10\%           \\ \hline
+        Batch size               & 16             \\ \hline
+        Patience                 & 5              \\ \hline
+        Optimizer                & SGD            \\ \hline
+        Copy-paste               & 0.5            \\ \hline
+        Mixup                    & 0.1            \\ \hline
+        Learning rate            & 0.01           \\ \hline
+        Degrees                  & 10             \\ \hline
+        Flip LR                  & 0.5            \\ \hline
+        Flip UD                  & 0.2            \\ \hline
+        HSV\_H                   & 0.015          \\ \hline
+        HSV\_S                   & 0.7            \\ \hline
+        HSV\_V                   & 0.4            \\ \hline
+        Multi-scale              & True           \\ \hline
+    \end{tabular}
+    \caption{Hyper-parameters used for training YOLO-v11}
+    \label{tab:hyperparams}
+\end{table}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Figures below present the accuracy and loss values obtained during the training and validation of YOLO-v11 over 20 epochs.
+    }
+}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/results.png}
+    \caption{Metrics for YOLO-v11}
+    \label{fig:yolo_workflow_1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/confusion_matrix.png}
+    \caption{Confusion Matrix for YOLO-v11}
+    \label{fig:yolo_workflow_2}
+\end{figure}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Below are examples of person detection results produced by the trained YOLO-v11 model.
+    }
+}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/val_batch0_pred.jpg}
+    \caption{Example of boxing 1}
+    \label{fig:yolo_workflow_3}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/val_batch1_pred.jpg}
+    \caption{Example of boxing 2}
+    \label{fig:yolo_workflow_4}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/val_batch2_pred.jpg}
+    \caption{Example of boxing 3}
+    \label{fig:yolo_workflow_5}
+\end{figure}
+
+\subsection{MobileNet SSD}
+
+\subsubsection{Data Preprocessing}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The dataset follows the COCO annotation format, where each image is associated with bounding box annotations stored in a JSON file \cite{lin_microsoft_2015}.
+    }
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \mathbf{b}_{\text{COCO}} = [x, y, w, h]
+        \label{eq:coco_bbox}
+    \end{equation}
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        During training, several data augmentation techniques are applied to enhance robustness, including image resizing, random flipping, and color adjustments. These operations help reduce overfitting and improve detection performance.
+        \cite{redmon_you_2015}.
+    }
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \mathbf{b}_{\text{corner}} = (x_{min}, y_{min}, x_{max}, y_{max})
+        \label{eq:corner_bbox}
+    \end{equation}
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        and normalized into the range $[0,1]$ based on the image width $W$ and height $H$:
+    }
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \begin{aligned}
+            x_{min} & = \frac{x}{W},     \\
+            y_{min} & = \frac{y}{H},     \\
+            x_{max} & = \frac{x + w}{W}, \\
+            y_{max} & = \frac{y + h}{H}
+        \end{aligned}
+        \label{eq:bbox_normalization}
+    \end{equation}
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Bounding boxes with non-positive width or height are discarded to ensure annotation validity.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        All input images are resized to $300 \times 300$ pixels to match the input resolution required by the MobileNet SSD architecture \cite{liu_ssd_2016}.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        For training, data augmentation is applied, including random brightness, contrast, saturation, and hue adjustment, as well as random grayscale conversion. Images are normalized using ImageNet statistics \cite{howard_mobilenets_2017}:
+    }
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        \begin{aligned}
+            \boldsymbol{\mu}    & = [0.485,\, 0.456,\, 0.406], \\
+            \boldsymbol{\sigma} & = [0.229,\, 0.224,\, 0.225]
+        \end{aligned}
+        \label{eq:imagenet_norm}
+    \end{equation}
+}
+
+\subsubsection{Model Architecture}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The proposed model adopts the Single Shot MultiBox Detector (SSD) framework combined with a MobileNetV2 backbone to achieve a balance between detection accuracy and computational efficiency \cite{howard_mobilenets_2017}.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The backbone network follows the MobileNetV2 architecture, which employs inverted residual blocks and depthwise separable convolutions to reduce computational cost while preserving feature representation capability \cite{howard_mobilenets_2017}.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        An L2 normalization layer is applied to the early feature map to stabilize the training process. Additional feature layers are appended after the backbone to generate higher-level feature maps \cite{liu_ssd_2016}.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Bounding box regression and classification are performed using convolutional prediction heads attached to each feature map.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The model outputs:
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Localization tensor of shape $(N, P, 4)$}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          Classification tensor of shape $(N, P, C)$}
+\end{itemize}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        where $N$ is the batch size, $P$ is the number of prior boxes, and $C$ is the number of classes.
+    }
+}
+
+\subsubsection{Training Process}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        During training, anchor (prior) boxes are generated for each feature map location.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        For each ground-truth object, the Intersection over Union (IoU) between ground-truth boxes and prior boxes is computed. A matching strategy assigns positive priors to ground-truth boxes based on a predefined IoU threshold \cite{liu_ssd_2016}.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        The training loss is defined as a multi-task loss consisting of \cite{liu_ssd_2016}:
+    }
+}
+
+\hspace{1em}{\fontsize{13pt}{15.6pt}\selectfont
+    \begin{equation}
+        L = L_{conf} + \alpha L_{loc}
+        \label{eq:ssd_loss}
+    \end{equation}
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        where:
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          $L_{loc}$ is the Smooth L1 loss for bounding box regression}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          $L_{conf}$ is the Softmax Cross Entropy loss for classification}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          $\alpha$ is a weighting factor}
+\end{itemize}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Both positive and hard-mined negative samples are used to balance the training data.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Model parameters are updated via backpropagation using stochastic gradient descent, with gradients computed from the multi-task loss during each training iteration.
+    }
+}
+
+\subsubsection{Hyper-parameters}
+
+\begin{table}[h]
+    \centering
+    \fontsize{13pt}{15.6pt}\selectfont
+    \begin{tabular}{|l|c|}
+        \hline
+        \textbf{Hyper-parameter}   & \textbf{Value}                        \\
+        \hline
+        Input image size           & $300 \times 300$                      \\
+        Backbone network           & MobileNetV2                           \\
+        Detection framework        & SSD                                   \\
+        Number of classes          & 2 (background + person)               \\
+        Optimizer                  & SGD / Adam (implementation dependent) \\
+        Learning rate              & $1 \times 10^{-3}$                    \\
+        Batch size                 & 16                                    \\
+        Number of epochs           & 50                                    \\
+        Momentum                   & 0.9                                   \\
+        Weight decay               & $5 \times 10^{-4}$                    \\
+        IoU threshold (positive)   & 0.5                                   \\
+        Confidence threshold       & 0.5                                   \\
+        NMS threshold              & 0.45                                  \\
+        Hard negative mining ratio & 3:1                                   \\
+        Loss function              & Smooth L1 + Cross Entropy             \\
+        \hline
+    \end{tabular}
+    \caption{Training hyper-parameters}
+\end{table}
+
+\subsubsection{Model Outputs}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Given an input image, the network outputs localization and classification predictions at multiple spatial locations.
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          A localization tensor $\mathbf{L} \in \mathbb{R}^{N \times P \times 4}$ representing bounding box offsets \cite{liu_ssd_2016}}
+    \item {\fontsize{13pt}{15.6pt}\selectfont
+          A confidence tensor $\mathbf{C} \in \mathbb{R}^{N \times P \times K}$ representing class probabilities \cite{liu_ssd_2016}}
+\end{itemize}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        These raw predictions are decoded into absolute bounding box coordinates using predefined anchor boxes \cite{liu_ssd_2016}.
+    }
+}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        Non-Maximum Suppression (NMS) is employed to suppress highly overlapping bounding boxes generated from anchor-based predictions, retaining only the most confident detections \cite{liu_ssd_2016}.
+    }
+}
+
+\subsubsection{Evaluation Metrics}
+
+\justifying{
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont
+        To quantitatively assess the detection performance, several widely used object detection metrics are employed.
+    }
+}
+
+\begin{itemize}
+    \item {\fontsize{13pt}{15.6pt}\selectfont Intersection over Union (IoU)}
+    \item {\fontsize{13pt}{15.6pt}\selectfont Precision}
+    \item {\fontsize{13pt}{15.6pt}\selectfont Recall}
+    \item {\fontsize{13pt}{15.6pt}\selectfont Average Precision (AP)}
+    \item {\fontsize{13pt}{15.6pt}\selectfont mean Average Precision (mAP)}
+\end{itemize}

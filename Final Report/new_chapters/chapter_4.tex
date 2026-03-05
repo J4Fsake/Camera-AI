@@ -1,0 +1,4017 @@
+\newpage
+\chapter*{CHAPTER 4: SYSTEM ARCHITECTURE AND DESIGN}
+\addcontentsline{toc}{chapter}{CHAPTER 4: SYSTEM ARCHITECTURE AND DESIGN}
+\stepcounter{chapter}
+\markboth{CHAPTER 4: SYSTEM ARCHITECTURE AND DESIGN}{}
+
+\section{Functional Hierarchy Diagram}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/Functional Hierarchy Diagram.png}
+    \caption{High-Level Functional Hierarchy Diagram}
+    \label{fig:FHD}
+\end{figure}
+
+\section{Functional Decomposition Diagram}
+
+\subsection{User Authentication}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/User Authentication.png}
+        \caption{Functional Decomposition Diagram of User Authentication}
+        \label{fig:User Authentication}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The User Authentication module manages all user access and security functions through three primary components that ensure secure system access:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Sign In}: Handles existing user login functionality, verifying user credentials (username/email and password) against the database and granting appropriate system access permissions}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Sign Up}: Manages new user registration process, collecting necessary user information, validating input data, creating new user accounts, and establishing initial security credentials}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Forgot Password}: Provides password recovery functionality for users who have lost access to their accounts, typically involving email verification and secure password reset mechanisms}
+
+    \end{itemize}
+}
+
+\subsection{User Profile Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/User Management.png}
+        \caption{Functional Decomposition Diagram of User Management}
+        \label{fig:User Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The User Profile Management module handles all user account-related operations in the system, providing functionalities to manage personal information, security, and notification settings through the following components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Update Personal Information}: Allows users to update their personal details such as full name and phone number, ensuring that all changes are properly validated and securely stored in the system database.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Change Password}: Enables users to securely change their account password, enforcing password strength policies and updating authentication credentials accordingly.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Notification Management}: Manages notification accounts associated with each user, enabling the system to deliver alerts through multiple communication channels. This functionality includes the following sub-components:}
+
+              \begin{itemize}
+                  \item[--] {\fontsize{13pt}{15.6pt}\selectfont \textbf{Add New Account}: Allows users to add new notification accounts such as SMS, Gmail, or Telegram, ensuring correct validation and successful integration with the notification services.}
+
+                  \item[--] {\fontsize{13pt}{15.6pt}\selectfont \textbf{Update Account}: Enables users to modify existing notification account information to keep contact details accurate and up to date.}
+
+                  \item[--] {\fontsize{13pt}{15.6pt}\selectfont \textbf{Delete Account}: Provides functionality to remove notification accounts from the system, ensuring that alerts are no longer sent through deleted channels.}
+              \end{itemize}
+
+    \end{itemize}
+}
+
+\subsection{Camera Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Camera Management.png}
+        \caption{Functional Decomposition Diagram of Camera Management}
+        \label{fig:Camera Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Camera Management module allows users to configure and manage camera devices within the AI surveillance and alarm system. This module provides essential functionalities to ensure accurate camera setup, real-time monitoring, and proper system integration through the following components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Add Camera}: Allows users to add new cameras to the system by providing necessary camera information, validating input data, and securely storing camera details in the database.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Update Camera}: Enables users to modify existing camera configurations, ensuring that updated information is properly validated and synchronized with the system.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Delete Camera}: Provides functionality to remove cameras from the system, handling device disconnection and updating the database accordingly.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Watch Camera}: Allows users to view live video streams from selected cameras, managing streaming connections and displaying real-time footage through the user interface.}
+
+    \end{itemize}
+}
+
+\subsection{Video Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Video Management.png}
+        \caption{Functional Decomposition Diagram of Video Management}
+        \label{fig:Video Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Video Management module is responsible for handling all video-related operations within the system. This module enables users to efficiently access, manage, and maintain recorded video data through the following core functionalities:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Video Playback}: Allows users to view previously recorded video clips, providing playback controls such as play, pause, fast-forward, rewind, and navigation within the video archive.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Delete Video}: Enables users to remove unnecessary or outdated video recordings from the system, ensuring proper database updates and efficient storage management.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Download Video}: Provides functionality for users to download selected video clips to local storage for offline viewing or backup purposes, while maintaining file integrity and access permissions.}
+
+    \end{itemize}
+}
+
+\subsection{Image Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Image Management.png}
+        \caption{Functional Decomposition Diagram of Image Management}
+        \label{fig:Image Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Image Management module handles all image-related operations within the system. This module enables users to efficiently access, maintain, and manage stored images through the following primary components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{View Image}: Allows users to view saved images, providing features such as zooming, panning, and browsing through the image library.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Delete Image}: Enables users to remove unwanted or outdated images from the system, ensuring proper database updates and freeing up storage space.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Download Image}: Provides functionality for users to download selected images to local storage for offline access or backup purposes, while maintaining file integrity and access permissions.}
+
+    \end{itemize}
+}
+
+\subsection{Chat with Admin}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Chat with Admin.png}
+        \caption{Functional Decomposition Diagram of Chat with Admin}
+        \label{fig:Chat with Admin}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Chat with Admin module enables direct communication between users and system administrators for support, inquiries, and system-related notifications. This module facilitates reliable message exchange and conversation management through the following core functionalities:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Send Message}: Enables users to compose and send messages to administrators, ensuring reliable delivery and proper storage within the system.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Receive Message}: Allows users to receive and view responses from administrators in real time, maintaining message synchronization and read/unread status.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Message History}: Provides users with access to previous conversations, allowing them to review past communications with administrators for reference and follow-up.}
+
+    \end{itemize}
+}
+
+\subsection{Acquaintances Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Acquaintances Management.png}
+        \caption{Functional Decomposition Diagram of Acquaintances Management}
+        \label{fig:Acquaintances Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Acquaintances Management module manages information related to authorized individuals within the system. This module allows users to define and maintain a list of permitted persons by managing their facial image data, ensuring accurate recognition and access control within restricted zones through the following components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Add Person Images}: Allows users to upload facial images of authorized individuals to the server. These images are processed and stored for recognition purposes, granting the corresponding individuals permission to enter restricted zones.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Delete Person Images}: Enables users to remove previously uploaded facial images that are no longer required or valid, ensuring that outdated or unauthorized data is removed from the recognition database.}
+
+    \end{itemize}
+}
+
+\subsection{Users Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Users Management.png}
+        \caption{Functional Decomposition Diagram of Users Management}
+        \label{fig:Users Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Users Management module enables administrators to efficiently manage user accounts within the system. This module provides essential functionalities to support user creation, information updates, and effective user search operations through the following components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Add New User}: Enables administrators to create new user accounts by entering required information such as username, password, and contact details, ensuring input validation and secure data storage.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Update User}: Allows administrators to modify existing user information, including personal details, ensuring that all updates are properly validated and reflected in the system database.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Find User}: Provides search functionality that allows administrators to quickly locate users using keywords such as username, email, or phone number, facilitating efficient account management and troubleshooting.}
+
+    \end{itemize}
+}
+
+\subsection{Cameras Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Cameras Management.png}
+        \caption{Functional Decomposition Diagram of Cameras Management}
+        \label{fig:Cameras Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Cameras Management module allows administrators to manage and monitor all cameras connected to the system. This module ensures proper camera configuration, secure connectivity, and effective administration through the following core components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Add New Camera}: Enables administrators to register new cameras by providing necessary information such as camera name, IP address, location, and authentication details, ensuring successful system integration and database updates.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Update Camera}: Allows administrators to modify existing camera configurations, including connection parameters, camera names, or assigned locations, ensuring that all changes are properly validated and stored.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Delete Camera}: Provides functionality to remove inactive or unauthorized cameras from the system, ensuring safe termination of connections and consistent database updates.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Find Camera}: Allows administrators to search for specific cameras using criteria such as camera name, camera ID, location, or associated user information, supporting efficient monitoring and troubleshooting.}
+
+    \end{itemize}
+}
+
+\subsection{Messages Management}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Messages Management.png}
+        \caption{Functional Decomposition Diagram of Messages Management}
+        \label{fig:Messages Management}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Messages Management module enables administrators to communicate effectively with users and manage system-wide messaging activities. This module supports organized interactions, real-time communication, and message tracking through the following core components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Send Message}: Enables administrators to compose and send messages to individual users, ensuring reliable delivery and proper message logging within the system.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Receive Message}: Allows administrators to receive messages from users in real time, maintaining message synchronization and notification handling.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Message History}: Provides access to previous conversations between administrators and users, supporting review, reference, and record-keeping of communication activities.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{User List}: Displays a list of users available for communication, allowing administrators to select a specific user to initiate or continue conversations.}
+
+    \end{itemize}
+}
+
+\subsection{View Statistics}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/View Statistics.png}
+        \caption{Functional Decomposition Diagram of View Statistics}
+        \label{fig:View Statistics}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The View Statistics module provides administrators with an overview of the system’s operational status through summarized and real-time statistical information. This module supports effective system monitoring and decision-making through the following components:}
+
+    \begin{itemize}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{View Number of Users}: Displays the total number of registered users in the system, enabling administrators to monitor user growth and account activity.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{View Number of Cameras}: Shows the total number of cameras integrated into the system, providing insights into system scalability and resource utilization.}
+
+        \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{View Number of Online Cameras}: Indicates the number of cameras currently active and streaming, allowing administrators to monitor real-time system availability and performance.}
+
+    \end{itemize}
+}
+
+\section{Usecase Diagram}
+
+\subsection{Actor Identification and Responsibilities}
+
+\begin{table}[H]
+    \centering
+    \fontsize{13pt}{15.6pt}\selectfont
+    \begin{tabular}{|c|p{10cm}|}
+        \hline
+        \textbf{Actor}           & {\centering \textbf{Main functions}\par}                        \\
+        \hline
+        User                     &
+        \vspace{-8pt}
+        \begin{itemize}
+            \item User Authentication
+            \item Manage personal cameras
+            \item Manage recorded videos
+            \item Manage saved images
+            \item Manage personal information
+            \item Manage notification accounts
+            \item Chat with Admin
+        \end{itemize}                                                          \\
+        \hline
+        Admin                    &
+        \vspace{-8pt}
+        \begin{itemize}
+            \item Manage user accounts (Add new user, Update user, Find user)
+            \item Manage cameras (Add new camera, Update camera, Delete camera, Find camera)
+            \item Manage messages (Send message, Receive message, View message history, View user list)
+            \item View system statistics (Number of users, Number of cameras, Number of online cameras)
+        \end{itemize} \\
+        \hline
+        Email Service (Supabase) &
+        \vspace{-8pt}
+        \begin{itemize}
+            \item Send registration verification emails
+            \item Send password change confirmation emails
+            \item Send password reset emails
+        \end{itemize}                                              \\
+        \hline
+    \end{tabular}
+    \caption{Actors and main functions summary}
+    \label{tab:actors_main_functions}
+\end{table}
+
+\subsection{Usecase Overview}
+
+\subsubsection{Actor Identification and Responsibilities}
+
+\begin{table}[H]
+    \centering
+    \fontsize{13pt}{15.6pt}\selectfont
+    \begin{tabular}{|c|p{10cm}|}
+        \hline
+        \textbf{Actor}           & {\centering \textbf{Main functions}\par} \\
+        \hline
+        User                     &
+        \vspace{-8pt}
+        \begin{itemize}
+            \item Register, login, and logout account
+            \item Manage personal cameras
+            \item Manage saved videos
+            \item Manage saved images
+            \item Manage account information
+            \item Communicate with Admin
+        \end{itemize}                            \\
+        \hline
+        Admin                    &
+        \vspace{-8pt}
+        \begin{itemize}
+            \item Manage all users
+            \item Manage all cameras
+            \item Manage messages
+            \item View statistics
+        \end{itemize}                                             \\
+        \hline
+        Email Service (Supabase) &
+        \vspace{-8pt}
+        \begin{itemize}
+            \item Send registration verification emails
+            \item Send password change confirmation emails
+            \item Send password reset emails
+        \end{itemize}                       \\
+        \hline
+    \end{tabular}
+    \caption{Actors and Functions Summary}
+    \label{tab:actors_functions_summary}
+\end{table}
+
+
+\subsubsection{Usecase Overview for User}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Usecase Overview for User.png}
+        \caption{Usecase Overview for User}
+        \label{fig:Usecase Overview for user}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Use Case Overview for User illustrates the primary functionalities available to end users within the AI surveillance and alarm system. These use cases describe how users interact with the system to manage their accounts, cameras, multimedia data, and communication with administrators through the following functional areas:}
+
+    \begin{enumerate}
+
+        \item \textbf{Manage Account}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Purpose:} Provide comprehensive user account management and authentication.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont User registration with email verification.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Secure login and logout functionality. }
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Profile information updates.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Password management, including change and reset operations.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Account security and authentication management.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Configuration of notification recipients and linked accounts.}
+
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Manage Personal Cameras}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Enable users to configure, monitor, and control their personal camera devices.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Add, update, or remove personal cameras.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Add or remove restricted zones.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont View live camera streams.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Manage Saved Videos}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Allow users to access and review recorded video footage.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Review saved video recordings for each camera.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Delete saved video recordings.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Download saved video recordings for offline access.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Manage Saved Images}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Support users in managing images captured during motion detection events.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Review saved images from each camera.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Delete saved images.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Download saved images for storage or analysis.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Communicate with Admin}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Facilitate communication between users and system administrators for support and issue resolution.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Chat with system administrators.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Maintain a history of user--administrator conversations.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Manage Acquaintances}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Allow users to grant access to restricted zones by uploading images of authorized individuals.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Add person images.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Delete person images.}
+                        \end{itemize}
+              \end{itemize}
+
+
+    \end{enumerate}
+}
+
+\subsubsection{Usecase Overview for Admin}
+
+\justifying{
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=8cm]{figures/Usecase Overview for Admin.png}
+        \caption{Usecase Overview for Admin}
+        \label{fig:Usecase Overview for Admin}
+    \end{figure}
+
+    \vspace{1em}
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont \textbf{Detailed description:}}
+
+    \hspace{1em} {\fontsize{13pt}{15.6pt}\selectfont The Usecase Overview for Admin presents the primary administrative functionalities within the system. These use cases describe how administrators interact with the system to manage users, cameras, communication, and system statistics in order to ensure stable operation and effective supervision:}
+
+    \begin{enumerate}
+
+        \item \textbf{Manage All Users}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Enable administrators to perform comprehensive user management operations, ensuring the accuracy and integrity of all user-related information.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Add, remove, or update user accounts and profile details.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Search for specific users based on various criteria such as name, email, or account status.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Maintain user lifecycle integrity and ensure proper account accessibility.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Manage All Cameras}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Allow administrators to configure, maintain, and supervise all registered camera devices within the system.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Add, delete, or modify camera information and associated metadata.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Search for cameras using identifiers such as camera ID, location, or assigned user.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Ensure camera records remain synchronized with system operations.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{Manage Messages}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Provide administrators with the ability to communicate with users for support, feedback, and system-related inquiries.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Chat with users.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont Access and maintain complete conversation history for transparency and follow-up.}
+                        \end{itemize}
+              \end{itemize}
+
+        \item \textbf{View Statistics}
+              \begin{itemize}
+                  \item {\fontsize{13pt}{15.6pt}\selectfont
+                        \textbf{Purpose:} Allow administrators to monitor system-wide operational statistics for effective supervision and decision-making.}
+
+                  \item {\fontsize{13pt}{15.6pt}\selectfont \textbf{Core Functions:}}
+                        \begin{itemize}
+                            \item {\fontsize{13pt}{15.6pt}\selectfont View the total number of registered users.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont View the total number of registered cameras.}
+
+                            \item {\fontsize{13pt}{15.6pt}\selectfont View the number of online or active cameras in real time.}
+                        \end{itemize}
+              \end{itemize}
+
+    \end{enumerate}
+
+}
+
+\subsection{UseCase Specification}
+
+\subsubsection{Usecase of User}
+
+\textbf{a. Manage Account}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage_Account.png}
+    \caption{Usecase - User Manage Account}
+    \label{fig:Usecase - User Manage Account}
+\end{figure}
+
+% Bắt đầu của phần "Register Account"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Register Account:}
+This use case allows new users to create an account in the system with email verification.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Register Account                                           \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-001                                                 \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows new users to create an account in the system with email verification. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary), Email Service (Secondary)                                                  \\
+
+    \hline
+    \textbf{Trigger}              &
+    User selects ``Sign Up'' or ``Create Account'' option                                      \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User does not have an existing account
+        \item User has a valid email address
+        \item System is operational
+    \end{itemize}                                                \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User account is created in the system
+        \item Verification email is sent
+        \item Account status is set to ``Pending Verification''
+    \end{itemize}                                     \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User enters personal information (name, email, password)
+        \item User confirms password
+        \item System validates input data
+        \item System sends verification email via Email Service
+        \item System displays message ``Please check your email to verify account''
+    \end{enumerate}                 \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Email already exists}
+        \item 3a. System detects that the input email is already registered
+        \item 3b. System displays ``Email already exists'' message
+        \item 3c. User is redirected to login page
+    \end{justify}                         \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Email service unavailable}
+        \item 4a. Email service is unavailable
+        \item 4b. System displays ``Unable to send verification email''
+        \item 4c. System saves account and allows manual verification later
+        \vspace{6pt}
+
+        \item \textbf{EF2: Invalid input data}
+        \item 2a. System detects invalid email format or weak password
+        \item 2b. System displays validation error messages
+        \item 2c. Return to step 1
+    \end{justify}                         \\
+
+    \hline
+    \caption{Register Account use case specification}
+    \label{tab:RegisterAccount}
+\end{longtable}
+% Kết thúc của phần "Register Account"
+
+% Bắt đầu của phần "Verify Email"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Verify Email:}
+This use case allows users to verify their email address after registration in order to activate their account.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Verify Email Registration                                                       \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-002                                                                      \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows users to verify their email address after registration in order to activate their account. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary), Email Service (Secondary)                                                                       \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks the verification link in the registration email.                                                    \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User has registered an account
+        \item Verification email has been sent
+        \item Verification link is valid and not expired
+    \end{itemize}                                                                 \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User account is activated
+        \item User can now login to the system
+        \item Account status changes to ``Verified'' on Supabase
+    \end{itemize}                                                         \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User receives verification email
+        \item User clicks verification link in email
+        \item System validates verification token
+        \item System activates user account
+        \item System displays ``Account verified successfully''
+        \item User is redirected to login page
+    \end{enumerate}                                                          \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Resend verification email}
+        \item 1a. User does not receive email
+        \item 1b. User requests to resend verification email
+        \item 1c. System sends a new verification email
+    \end{justify}                                                             \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Expired verification link}
+        \item 1a. Verification token has expired
+        \item 1b. System displays ``Verification link expired''
+        \item 1c. System offers option to resend verification
+        \vspace{6pt}
+
+        \item \textbf{EF2: Invalid verification token}
+        \item 2a. Token is invalid or tampered
+        \item 2b. System displays ``Invalid verification link''
+        \item 2c. User must register again
+    \end{justify}                                                          \\
+
+    \hline
+    \caption{Verify Email use case specification}
+    \label{tab:VerifyEmail}
+\end{longtable}
+% Kết thúc của phần "Verify Email"
+
+% Bắt đầu của phần "Login"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Login:}
+This use case allows registered users to authenticate and gain access to the system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Login                                                \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-003                                           \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows registered users to authenticate and gain access to the system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                       \\
+
+    \hline
+    \textbf{Trigger}              &
+    User selects ``Login'' option                                                        \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User has a verified account
+        \item User knows email and password
+        \item System is operational
+    \end{itemize}                                                   \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is authenticated in the system
+        \item User session is created
+        \item User gains access to main application features
+    \end{itemize}                                  \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User enters email and password
+        \item System validates credentials
+        \item System creates user session
+        \item System redirects user to main dashboard
+        \item System displays welcome message
+    \end{enumerate}                                         \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    (N/A)                                                                                \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid credentials}
+        \item 1a. Email or password is incorrect
+        \item 1b. System displays ``Invalid email or password''
+        \item 1c. System increments failed login attempts
+        \item 1d. Return to step 1
+        \vspace{6pt}
+
+        \item \textbf{EF2: Account not verified}
+        \item 2a. Account exists but is not verified
+        \item 2b. System displays ``Please verify your email first''
+        \item 2c. System offers option to resend verification
+    \end{justify}                          \\
+
+    \hline
+    \caption{Login use case specification}
+    \label{tab:Login}
+\end{longtable}
+% Kết thúc của phần "Login"
+
+% Bắt đầu của phần "Logout"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Logout:}
+This use case allows authenticated users to safely exit the system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Logout                              \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-004                          \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows authenticated users to safely exit the system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                      \\
+
+    \hline
+    \textbf{Trigger}              &
+    User selects ``Logout'' option                                      \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged into the system
+        \item User session is active
+    \end{itemize}                                 \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User session is terminated
+        \item User is logged out of the system
+        \item User is redirected to the login page
+    \end{itemize}                           \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks the logout button
+        \item System displays logout confirmation
+        \item User confirms logout
+        \item System terminates the user session
+        \item System clears authentication tokens
+        \item System redirects the user to the login page
+    \end{enumerate}                    \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    (N/A)                                                               \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: System error during logout}
+        \item 1a. Error occurs while terminating the session
+        \item 1b. System forces session cleanup
+        \item 1c. User is still redirected to the login page
+    \end{justify}                 \\
+
+    \hline
+    \caption{Logout use case specification}
+    \label{tab:Logout}
+\end{longtable}
+% Kết thúc của phần "Logout"
+
+% Bắt đầu của phần "Update Profile"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Update Profile:}
+This use case allows authenticated users to modify their personal information.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Update Profile                                 \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-005                                     \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows authenticated users to modify their personal information. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                 \\
+
+    \hline
+    \textbf{Trigger}              &
+    User selects ``Profile'' or ``Edit Profile'' option                            \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged into the system
+        \item User has access to profile management
+    \end{itemize}                                     \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User profile information is updated
+        \item Changes are saved in the database
+        \item Updated information is displayed
+    \end{itemize}                                       \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User navigates to the profile section
+        \item System displays current profile information
+        \item User modifies desired fields (name, phone, etc.)
+        \item User clicks ``Save Changes''
+        \item System validates modified data
+        \item System updates profile in the database
+        \item System displays ``Profile updated successfully''
+    \end{enumerate}                          \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Cancel changes}
+        \item 1a. User clicks ``Cancel''
+        \item 1b. System discards unsaved changes
+        \item 1c. System returns to profile view
+    \end{justify}                                       \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid data format}
+        \item 1a. System detects invalid phone number or name format
+        \item 1b. System displays validation error messages
+        \item 1c. Return to step 3
+
+        \vspace{6pt}
+        \item \textbf{EF2: Database error}
+        \item 2a. Database update fails
+        \item 2b. System displays ``Unable to update profile''
+        \item 2c. System maintains original profile data
+    \end{justify}                    \\
+
+    \hline
+    \caption{Update Profile use case specification}
+    \label{tab:UpdateProfile}
+\end{longtable}
+% Kết thúc của phần "Update Profile"
+
+% Bắt đầu của phần "Reset Password"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Reset Password:}
+This use case allows users to reset their password when they forget it.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Reset Password                          \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-006                              \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows users to reset their password when they forget it. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary), Email Service (Secondary)                               \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Forgot Password'' link                                    \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User has a registered account
+        \item User knows their registered email
+        \item Email service is available
+    \end{itemize}                                  \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Password reset email is sent
+        \item Temporary reset token is generated
+        \item User can create a new password via email link
+    \end{itemize}                      \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Forgot Password''
+        \item User enters registered email address
+        \item System validates email exists in database
+        \item System generates password reset token
+        \item System sends reset email via Email Service
+        \item System displays ``Reset instructions sent to your email''
+        \item User clicks reset link in email
+        \item User enters new password
+        \item System updates password
+    \end{enumerate}          \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Email not found}
+        \item 1a. Email address is not registered
+        \item 1b. System displays a generic security message
+        \item 1c. No email is sent
+    \end{justify}                     \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Email service failure}
+        \item 1a. Unable to send reset email
+        \item 1b. System displays ``Unable to send reset email''
+        \item 1c. User is advised to try again later
+
+        \vspace{6pt}
+        \item \textbf{EF2: Expired reset link}
+        \item 2a. Reset token has expired
+        \item 2b. System displays ``Reset link expired''
+        \item 2c. User must request a new reset link
+    \end{justify}                 \\
+
+    \hline
+    \caption{Reset Password use case specification}
+    \label{tab:ResetPassword}
+\end{longtable}
+% Kết thúc của phần "Reset Password"
+
+% Bắt đầu của phần "Add Notification Account"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Add Notification Account:}
+This use case allows the user to add a new notification account to receive alerts from their camera system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Add Notification Account                                                    \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-007                                                                  \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to add a new notification account to receive alerts from their camera system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                              \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Add Notification Account'' button                                                             \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Camera system is accessible
+        \item User has permission to manage notification accounts
+    \end{itemize}                                                    \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item New notification account is successfully added
+        \item User is returned to the previous account management screen
+        \item System updates list of notification accounts
+    \end{itemize}                                             \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Add Notification Account'' button
+        \item System displays form with a combobox to select account type (Gmail, SMS, Telegram)
+        \item User selects account type
+        \item System displays corresponding input fields for the selected type:
+              \begin{itemize}
+                  \item Gmail: email address
+                  \item SMS: phone number
+                  \item Telegram: Telegram ID
+              \end{itemize}
+        \item User fills in required information
+        \item User clicks ``Complete'' button
+        \item System validates input and saves the notification account
+        \item System confirms success and returns user to the account list
+    \end{enumerate}                     \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels account addition}
+        \item 1a. User clicks ``X'' or ``Cancel'' button
+        \item 1b. System discards any input
+        \item 1c. User is returned to previous screen without saving
+    \end{justify}                                                 \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid or incomplete input}
+        \item 1a. User enters invalid email, phone number, or Telegram ID
+        \item 1b. System displays an error message indicating which field is incorrect
+        \item 1c. User must correct input to complete process
+
+        \vspace{6pt}
+        \item \textbf{EF2: System fails to save account}
+        \item 2a. Server error or network issue prevents saving
+        \item 2b. System displays ``Unable to save notification account. Please try again.''
+        \item 2c. User may retry or cancel operation
+    \end{justify}                         \\
+
+    \hline
+    \caption{Add Notification Account use case specification}
+    \label{tab:AddNotificationAccount}
+\end{longtable}
+% Kết thúc của phần "Add Notification Account"
+
+% Bắt đầu của phần "Delete Notification Account"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Notification Account:}
+This use case allows the user to delete an existing notification account from the system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Notification Account                               \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMA-008                                                \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to delete an existing notification account from the system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                            \\
+
+    \hline
+    \textbf{Trigger}              &
+    User selects a notification account and clicks ``Delete'' button                          \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Notification accounts exist in the system
+        \item User has permission to manage notification accounts
+    \end{itemize}                                  \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Selected notification account is removed from the database
+        \item System updates the list of notification accounts
+        \item User remains on the account management screen
+    \end{itemize}                           \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User selects a notification account to delete
+        \item User clicks ``Delete'' button
+        \item System prompts for confirmation (optional)
+        \item User confirms deletion
+        \item System removes the account from the database
+        \item System updates the account list and displays confirmation message
+    \end{enumerate}                    \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels deletion}
+        \item 1a. User clicks ``Cancel'' in confirmation prompt
+        \item 1b. System does not delete the account
+        \item 1c. User remains on account management screen
+    \end{justify}                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. System encounters a database or network error
+        \item 1b. System displays an error message ``Unable to delete account. Please try again.''
+        \item 1c. User may retry or cancel operation
+    \end{justify} \\
+
+    \hline
+    \caption{Delete Notification Account use case specification}
+    \label{tab:DeleteNotificationAccount}
+\end{longtable}
+% Kết thúc của phần "Delete Notification Account"
+
+\newpage
+\textbf{b. Manage Personal Cameras}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage personal cameras.png}
+    \caption{Usecase - User Manage Cameras}
+    \label{fig:Usecase - User Manage Cameras}
+\end{figure}
+
+% Bắt đầu của phần "Add Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Add Camera:}
+This use case allows the user to add a new camera to the system by providing necessary details such as camera name, stream URL, location, and password.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Add Camera                                                                                                              \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMPC-001                                                                                                             \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to add a new camera to the system by providing necessary details such as camera name, stream URL, location, and password. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                                                                          \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Add new Camera'' button                                                                                                                   \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item User has permission to manage cameras
+    \end{itemize}                                                                                                              \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item New camera is added to the system database
+        \item Camera appears in the camera list
+        \item User is returned to the camera management screen
+    \end{itemize}                                                                                                   \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Add new Camera'' button
+        \item System displays a form to input camera details:
+              \begin{itemize}
+                  \item Camera Name
+                  \item Camera Stream URL
+                  \item Camera Location
+                  \item Password
+              \end{itemize}
+        \item User fills in the required fields
+        \item User clicks ``Add'' button
+        \item System validates input and saves the camera information
+        \item System confirms success and updates camera list
+    \end{enumerate}                                                                                            \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels camera addition}
+        \item 1a. User clicks ``X'' or ``Cancel'' button
+        \item 1b. System discards input
+        \item 1c. User is returned to camera management screen without saving
+    \end{justify}                                                                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid input}
+        \item 1a. User enters invalid or incomplete information
+        \item 1b. System displays an error message indicating the fields to correct
+        \item 1c. User must correct input to proceed
+
+        \vspace{6pt}
+        \item \textbf{EF2: System fails to save camera}
+        \item 2a. Database or network error prevents saving
+        \item 2b. System displays ``Unable to add camera. Please try again.''
+        \item 2c. User may retry or cancel operation
+    \end{justify}                                                                              \\
+
+    \hline
+    \caption{Add Camera use case specification}
+    \label{tab:AddCamera_1}
+\end{longtable}
+% Kết thúc của phần "Add Camera"
+
+% Bắt đầu của phần "Update Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Update Camera:}
+This use case allows the user to update information of an existing camera, including camera name, stream URL, location, and password.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Update Camera                                                                                         \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMPC-002                                                                                           \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to update information of an existing camera, including camera name, stream URL, location, and password. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                                                        \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Update'' button on a selected camera                                                                                    \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Camera exists in the system
+        \item User has permission to modify camera information
+    \end{itemize}                                                                                 \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Camera information is updated in the system database
+        \item Camera list displays updated information
+        \item User is returned to camera management screen
+    \end{itemize}                                                                             \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Update'' button on the selected camera
+        \item System displays a form pre-filled with current camera information:
+              \begin{itemize}
+                  \item Camera Name
+                  \item Camera Stream URL
+                  \item Camera Location
+                  \item Password
+              \end{itemize}
+        \item User modifies the necessary fields
+        \item User clicks ``Update'' button
+        \item System validates input and saves updated information
+        \item System confirms success and returns user to the camera list
+    \end{enumerate}                                                               \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels update}
+        \item 1a. User clicks ``Cancel'' or ``X'' button
+        \item 1b. System discards changes
+        \item 1c. User is returned to camera management screen without saving
+    \end{justify}                                                                  \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid input}
+        \item 1a. User enters invalid or incomplete information
+        \item 1b. System displays an error message indicating which fields are incorrect
+        \item 1c. User must correct input to proceed
+
+        \vspace{6pt}
+        \item \textbf{EF2: System fails to update camera}
+        \item 2a. Database or network error prevents saving
+        \item 2b. System displays ``Unable to update camera. Please try again.''
+        \item 2c. User may retry or cancel operation
+    \end{justify}                                                       \\
+
+    \hline
+    \caption{Update Camera use case specification}
+    \label{tab:UpdateCamera_1}
+\end{longtable}
+% Kết thúc của phần "Update Camera"
+
+% Bắt đầu của phần "Delete Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Camera:}
+This use case allows the user to delete an existing camera from the system database.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Camera                                            \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMPC-003                                              \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to delete an existing camera from the system database.     \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                           \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Delete'' button on a selected camera                                       \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Camera exists in the system
+        \item User has permission to manage cameras
+    \end{itemize}                                               \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Selected camera is removed from the system database
+        \item Camera list is updated
+        \item User remains on the camera management screen
+    \end{itemize}                                 \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User selects a camera to delete
+        \item User clicks ``Delete'' button
+        \item System prompts for confirmation (optional)
+        \item User confirms deletion
+        \item System removes the camera from the database
+        \item System updates camera list and displays confirmation message
+    \end{enumerate}                        \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels deletion}
+        \item 1a. User clicks ``Cancel'' or ``X'' button in confirmation prompt
+        \item 1b. System does not delete the camera
+        \item 1c. User remains on camera management screen
+    \end{justify}                   \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. System encounters a database or network error
+        \item 1b. System displays an error message ``Unable to delete camera. Please try again.''
+        \item 1c. User may retry or cancel operation
+    \end{justify} \\
+
+    \hline
+    \caption{Delete Camera use case specification}
+    \label{tab:DeleteCamera_1}
+\end{longtable}
+% Kết thúc của phần "Delete Camera"
+
+% Bắt đầu của phần "View Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{View Camera:}
+This use case allows the user to view the live stream of a selected camera.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & View Camera                                                                                                          \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMPC-004                                                                                                          \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to view the live stream of a selected camera by validating the camera password and obtaining a temporary access token. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                                                                       \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``View Camera'' button on a selected camera                                                                                              \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Camera exists in the system
+        \item User has permission to view the camera
+    \end{itemize}                                                                                                          \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item If password is correct, user can view the live stream of the camera
+        \item Access token is generated and used for streaming
+        \item If password is incorrect, user receives an error message
+    \end{itemize}                                                                             \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``View Camera'' button
+        \item System prompts user to enter camera password
+        \item User enters password and submits
+        \item System sends request to camera with password
+        \item Camera validates password and returns a token if correct
+        \item System uses token to access live stream URL
+        \item System displays live camera feed to the user
+    \end{enumerate}                                                                                        \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels view}
+        \item 1a. User clicks ``Cancel'' or ``X''
+        \item 1b. System aborts request
+        \item 1c. User remains on camera management screen
+    \end{justify}                                                                                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Incorrect password}
+        \item 1a. Camera rejects password
+        \item 1b. System displays error message ``Incorrect password''
+        \item 1c. User may retry or cancel operation
+
+        \vspace{6pt}
+        \item \textbf{EF2: Token retrieval fails}
+        \item 2a. Network or system error prevents obtaining token
+        \item 2b. System displays error message ``Unable to access camera. Please try again.''
+        \item 2c. User may retry or cancel operation
+    \end{justify}                                                                \\
+
+    \hline
+    \caption{View Camera use case specification}
+    \label{tab:ViewCamera}
+\end{longtable}
+% Kết thúc của phần "View Camera"
+
+% Bắt đầu của phần "Add Restricted Zone"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Add Restricted Zone:}
+This use case allows the user to add a restricted zone on a selected camera by drawing the area directly on the live video feed.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Add Restricted Zone                                                                              \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMPC-005                                                                                      \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to add a restricted zone on a selected camera by drawing the area directly on the live video feed. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                                                   \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Add Restricted Zone'' button on a selected camera                                                                  \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Camera is accessible and displaying live video feed
+        \item User has permission to modify restricted zones
+    \end{itemize}                                                                         \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item New restricted zone is saved and associated with the selected camera
+        \item Camera view is updated to display the new restricted zone
+        \item User is returned to the camera view
+    \end{itemize}                                                        \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User views a selected camera
+        \item User clicks ``Add Restricted Zone'' button
+        \item System switches to zone drawing mode on live video feed
+        \item User draws the restricted zone on the video frame
+        \item User clicks ``Complete'' button
+        \item System saves the restricted zone
+        \item System returns user to the camera view with updated display
+    \end{enumerate}                                                                 \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels zone addition}
+        \item 1a. User clicks ``X'' or ``Cancel'' button during drawing
+        \item 1b. System discards the drawn zone
+        \item 1c. User is returned to camera view without saving
+    \end{justify}                                                                   \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: System fails to save restricted zone}
+        \item 1a. Database or network error prevents saving
+        \item 1b. System displays error message ``Unable to save restricted zone. Please try again.''
+        \item 1c. User may retry or cancel operation
+    \end{justify}                                     \\
+
+    \hline
+    \caption{Add Restricted Zone use case specification}
+    \label{tab:AddRestrictedZone}
+\end{longtable}
+% Kết thúc của phần "Add Restricted Zone"
+
+% Bắt đầu của phần "Delete Restricted Zone"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Restricted Zone:}
+This use case allows the user to delete an existing restricted zone from a selected camera.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Restricted Zone                                         \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMPC-006                                                    \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to delete an existing restricted zone from a selected camera.    \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                 \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Delete Restricted Zone'' button on a selected camera                             \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item Camera is accessible and displaying live video feed
+        \item At least one restricted zone exists on the camera
+        \item User has permission to modify restricted zones
+    \end{itemize}                                       \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Selected restricted zone is removed from the database
+        \item Camera view is updated to reflect deletion
+        \item User receives confirmation of successful deletion
+    \end{itemize}                                     \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User views a selected camera
+        \item User selects the restricted zone to delete
+        \item User clicks ``Delete Restricted Zone'' button
+        \item System removes the selected restricted zone from the database
+        \item System updates the camera view
+        \item System displays confirmation message ``Restricted zone deleted successfully''
+    \end{enumerate}             \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels deletion}
+        \item 1a. User clicks ``Cancel'' or ``X'' during deletion confirmation
+        \item 1b. System does not delete the restricted zone
+        \item 1c. User remains on camera view without changes
+    \end{justify}                          \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. Database or network error prevents deletion
+        \item 1b. System displays error message ``Unable to delete restricted zone. Please try again.''
+        \item 1c. User may retry or cancel operation
+    \end{justify} \\
+
+    \hline
+    \caption{Delete Restricted Zone use case specification}
+    \label{tab:DeleteRestrictedZone}
+\end{longtable}
+% Kết thúc của phần "Delete Restricted Zone"
+
+\newpage
+\textbf{c. Manage Saved Videos}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage Saved Videos.png}
+    \caption{Usecase - User Manage saved Videos}
+    \label{fig:Usecase - User Manage saved Videos}
+\end{figure}
+
+% Bắt đầu của phần "View Saved Videos"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{View Saved Videos:}
+This use case allows the user to view previously recorded videos from a selected camera on a selected date.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & View Saved Videos                                                           \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMSV-001                                                                 \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to view previously recorded videos from a selected camera on a selected date. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                              \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Videos'' button                                                                               \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one camera exists in the system
+        \item Recorded videos are available for the selected cameras and dates
+        \item User has permission to view saved videos
+    \end{itemize}                                       \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item System displays the requested recorded video
+        \item User can watch the saved video from the selected camera and date
+        \item User remains on video viewing interface
+    \end{itemize}                                       \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Videos'' button
+        \item System displays a list of available cameras
+        \item User selects a camera
+        \item System displays a date selector
+        \item User selects the desired date
+        \item System retrieves and plays the recorded video for the selected camera and date
+    \end{enumerate}                         \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels video selection}
+        \item 1a. User clicks ``Cancel'' or ``X'' during camera or date selection
+        \item 1b. System aborts the operation
+        \item 1c. User remains on the main interface without playing any video
+    \end{justify}                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: No video available}
+        \item 1a. System finds no recorded video for the selected camera/date
+        \item 1b. System displays message ``No recorded video available for the selected date''
+        \item 1c. User may select another camera or date
+        \vspace{6pt}
+
+        \item \textbf{EF2: Retrieval fails}
+        \item 2a. System encounters database or network error
+        \item 2b. System displays message ``Unable to retrieve video. Please try again.''
+        \item 2c. User may retry or cancel operation
+    \end{justify}                      \\
+
+    \hline
+    \caption{View Saved Videos use case specification}
+    \label{tab:ViewSavedVideos}
+\end{longtable}
+% Kết thúc của phần "View Saved Videos"
+
+% Bắt đầu của phần "Delete Saved Video"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Saved Video:}
+This use case allows the user to permanently delete a previously recorded video from the system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Saved Video                                               \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMSV-002                                                      \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to permanently delete a previously recorded video from the system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                   \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks the ``Delete'' button on a selected saved video                                      \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one saved video exists in the system
+        \item User has permission to delete saved videos
+    \end{itemize}                                               \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item The selected video is permanently removed from the system
+        \item The video list is updated
+        \item User remains on the video management interface
+    \end{itemize}                                   \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User selects a camera
+        \item User selects a date
+        \item System displays a list of saved videos
+        \item User selects a video
+        \item User clicks the ``Delete'' button
+        \item System displays a confirmation dialog
+        \item User confirms the deletion
+        \item System deletes the selected video from storage and database
+        \item System refreshes the video list
+    \end{enumerate}                                 \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels deletion}
+        \item 1a. User clicks ``Cancel'' in the confirmation dialog
+        \item 1b. System aborts the deletion process
+        \item 1c. Video remains unchanged
+    \end{justify}                                       \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. System cannot delete the video due to storage or database error
+        \item 1b. System displays message ``Unable to delete video. Please try again.''
+        \item 1c. User may retry or cancel the operation
+    \end{justify}                   \\
+
+    \hline
+    \caption{Delete Saved Video use case specification}
+    \label{tab:DeleteSavedVideo}
+\end{longtable}
+% Kết thúc của phần "Delete Saved Video"
+
+% Bắt đầu của phần "Download Saved Video"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Download Saved Video:}
+This use case allows the user to download a previously recorded video from the system to their local device.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Download Saved Video                                                         \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMSV-003                                                                  \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to download a previously recorded video from the system to their local device. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                               \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks the ``Download'' button on a selected saved video                                                \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one saved video exists in the system
+        \item User has permission to download saved videos
+    \end{itemize}                                                           \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item The selected video file is successfully downloaded to the user's device
+        \item User remains on the video management interface
+    \end{itemize}                                 \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User selects a camera
+        \item User selects a date
+        \item System displays a list of saved videos
+        \item User selects a video
+        \item User clicks the ``Download'' button
+        \item System prepares the video file for download
+        \item System sends the file to the user's device
+        \item Browser prompts the user to save the file locally
+    \end{enumerate}                                                       \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels download}
+        \item 1a. User cancels the browser download dialog
+        \item 1b. System stops the download process
+    \end{justify}                                                            \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Download fails}
+        \item 1a. System encounters a network or server error
+        \item 1b. System displays message ``Unable to download video. Please try again.''
+        \item 1c. User may retry the operation
+    \end{justify}                             \\
+
+    \hline
+    \caption{Download Saved Video use case specification}
+    \label{tab:DownloadSavedVideo}
+\end{longtable}
+% Kết thúc của phần "Download Saved Video"
+
+\newpage
+\textbf{d. Manage Saved Images}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage Saved Images.png}
+    \caption{Usecase - User Manage saved Images}
+    \label{fig:Usecase - User Manage saved Images}
+\end{figure}
+
+% Bắt đầu của phần "View Saved Images"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{View Saved Images:}
+This use case allows the user to view previously captured images from a selected camera on a selected date.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & View Saved Images                                                           \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMSI-001                                                                 \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to view previously captured images from a selected camera on a selected date. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                              \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Images'' button                                                                               \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one camera exists in the system
+        \item Saved images are available for the selected cameras and dates
+        \item User has permission to view saved images
+    \end{itemize}                                          \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item System displays all saved images for the selected camera and date
+        \item User remains on the image viewing interface
+    \end{itemize}                                      \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Images'' button
+        \item System displays a list of available cameras
+        \item User selects a camera
+        \item System displays a date selector
+        \item User selects the desired date
+        \item System retrieves and displays all saved images for the selected camera and date
+    \end{enumerate}                        \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels image selection}
+        \item 1a. User clicks ``Cancel'' or ``X'' during camera or date selection
+        \item 1b. System aborts the operation
+        \item 1c. User remains on the main interface without viewing any images
+    \end{justify}                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: No images available}
+        \item 1a. System finds no saved images for the selected camera/date
+        \item 1b. System displays message ``No saved images available for the selected date''
+        \item 1c. User may select another camera or date
+        \vspace{6pt}
+
+        \item \textbf{EF2: Retrieval fails}
+        \item 2a. System encounters database or network error
+        \item 2b. System displays message ``Unable to retrieve images. Please try again.''
+        \item 2c. User may retry or cancel operation
+    \end{justify}                        \\
+
+    \hline
+    \caption{View Saved Images use case specification}
+    \label{tab:ViewSavedImages}
+\end{longtable}
+% Kết thúc của phần "View Saved Images"
+
+% Bắt đầu của phần "Delete Saved Image"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Saved Image:}
+This use case allows the user to permanently delete a previously saved image from the system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Saved Image                                            \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMSI-002                                                   \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to permanently delete a previously saved image from the system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks the ``Delete'' button on a selected saved image                                   \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one saved image exists in the system
+        \item User has permission to delete saved images
+    \end{itemize}                                            \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item The selected image is permanently removed from the system
+        \item The image list is updated
+        \item User remains on the image management interface
+    \end{itemize}                                \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User selects a camera
+        \item User selects a date
+        \item System displays a list of saved images
+        \item User selects an image
+        \item User clicks the ``Delete'' button
+        \item System displays a confirmation dialog
+        \item User confirms the deletion
+        \item System deletes the selected image from storage and database
+        \item System refreshes the image list
+    \end{enumerate}                              \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels deletion}
+        \item 1a. User clicks ``Cancel'' in the confirmation dialog
+        \item 1b. System aborts the deletion process
+        \item 1c. Image remains unchanged
+    \end{justify}                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. System fails to delete the image due to storage or database error
+        \item 1b. System displays message ``Unable to delete image. Please try again.''
+        \item 1c. User may retry or cancel the operation
+    \end{justify}                \\
+
+    \hline
+    \caption{Delete Saved Image use case specification}
+    \label{tab:DeleteSavedImage}
+\end{longtable}
+% Kết thúc của phần "Delete Saved Image"
+
+% Bắt đầu của phần "Download Saved Image"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Download Saved Image:}
+This use case allows the user to download a previously saved image from the system to their local device.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Download Saved Image                                                      \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMSI-003                                                               \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to download a previously saved image from the system to their local device. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                            \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks the ``Download'' button on a selected saved image                                             \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one saved image exists in the system
+        \item User has permission to download saved images
+    \end{itemize}                                                        \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item The selected image file is successfully downloaded to the user's device
+        \item User remains on the image management interface
+    \end{itemize}                              \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User selects a camera
+        \item User selects a date
+        \item System displays a list of saved images
+        \item User selects an image
+        \item User clicks the ``Download'' button
+        \item System prepares the image file for download
+        \item System sends the file to the user's device
+        \item Browser prompts the user to save the file locally
+    \end{enumerate}                                                    \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels download}
+        \item 1a. User cancels the browser download dialog
+        \item 1b. System stops the download process
+    \end{justify}                                                         \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Download fails}
+        \item 1a. System encounters a network or server error
+        \item 1b. System displays message ``Unable to download image. Please try again.''
+        \item 1c. User may retry the operation
+    \end{justify}                          \\
+
+    \hline
+    \caption{Download Saved Image use case specification}
+    \label{tab:DownloadSavedImage}
+\end{longtable}
+% Kết thúc của phần "Download Saved Image"
+
+\newpage
+\textbf{e. Communicate with Admin}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Communicate with Admin.png}
+    \caption{Usecase - User Communicate with Admin}
+    \label{fig:Usecase - Communicate with Admin}
+\end{figure}
+
+% Bắt đầu của phần "Communicate with Admin"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Communicate with Admin:}
+This use case allows the user to communicate with the system administrator through a chat window, sending and receiving messages in real time.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Communicate with Admin                                                                                         \\
+
+    \hline
+    \textbf{Use case id}          & UC-UCWA-001                                                                                                    \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to communicate with the system administrator through a chat window, sending and receiving messages in real time. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                                                                 \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Chat'' button                                                                                                                    \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item User has permission to access chat with admin
+        \item Previous chat history exists (optional)
+    \end{itemize}                                                                                             \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Chat window is opened displaying all messages between user and admin
+        \item User can send and receive messages in real time
+        \item New messages are stored in the system database
+    \end{itemize}                                                                      \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Chat'' button
+        \item System opens the chat window
+        \item System retrieves and displays all previous messages between user and admin
+        \item User types a message and clicks ``Send''
+        \item System delivers the message to the admin and stores it in the database
+        \item System displays new incoming messages from admin in real time
+    \end{enumerate}                                                                \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User closes chat window}
+        \item 1a. User clicks ``Close'' or ``X'' on chat window
+        \item 1b. System closes chat window
+        \item 1c. Chat session remains active for receiving messages in background (optional)
+    \end{justify}                                                           \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Message delivery fails}
+        \item 1a. Network or system error prevents sending a message
+        \item 1b. System displays error message ``Unable to send message. Please try again.''
+        \item 1c. User may retry sending the message
+        \vspace{6pt}
+
+        \item \textbf{EF2: Chat retrieval fails}
+        \item 2a. System fails to retrieve chat history
+        \item 2b. System displays message ``Unable to load chat history. Please try again.''
+        \item 2c. User may retry or close the chat window
+    \end{justify}                                                           \\
+
+    \hline
+    \caption{Communicate with Admin use case specification}
+    \label{tab:CommunicateWithAdmin}
+\end{longtable}
+% Kết thúc của phần "Communicate with Admin"
+
+\newpage
+\textbf{f. Manage Acquaintances}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage Acquaintances.png}
+    \caption{Usecase - User Manage Acquaintances}
+    \label{fig:Usecase - User Manage Acquaintances}
+\end{figure}
+
+% Bắt đầu của phần "Add Person Images"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Add Person Images:}
+This use case allows the user to upload and register images of a person into the system as an acquaintance.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Add Person Images                                                           \\
+
+    \hline
+    \textbf{Use case id}          & UC-MA-001                                                                   \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to upload and register images of a person into the system as an acquaintance. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                                              \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks ``Add Person'' or ``Upload Images'' button                                                      \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item User has permission to manage acquaintances
+        \item Camera system is active
+    \end{itemize}                                                            \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Person images are successfully stored in the system
+        \item Face data is processed and saved to the recognition database
+        \item The new person appears in the acquaintances list
+    \end{itemize}                                           \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User clicks ``Add Person'' button
+        \item System displays an upload dialog
+        \item User selects one or more images from local device
+        \item User enters the person's name or identifier
+        \item System uploads the images to the server
+        \item System detects faces and extracts facial features
+        \item System stores images and face feature vectors in database
+        \item System updates and displays the acquaintances list
+    \end{enumerate}                                              \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels upload}
+        \item 1a. User closes the upload dialog
+        \item 1b. System aborts the operation
+        \item 1c. No images are uploaded
+    \end{justify}                                                                      \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: No face detected}
+        \item 1a. System fails to detect any face in the uploaded images
+        \item 1b. System displays message ``No face detected in the uploaded image''
+        \item 1c. User may upload different images
+        \vspace{6pt}
+
+        \item \textbf{EF2: Upload fails}
+        \item 2a. System encounters a network or server error during upload
+        \item 2b. System displays message ``Unable to upload images. Please try again.''
+        \item 2c. User may retry or cancel the operation
+    \end{justify}                             \\
+
+    \hline
+    \caption{Add Person Images use case specification}
+    \label{tab:AddPersonImages}
+\end{longtable}
+% Kết thúc của phần "Add Person Images"
+
+% Bắt đầu của phần "Delete Person Images"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Person Images:}
+This use case allows the user to delete images of an existing acquaintance from the system.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Person Images                                        \\
+
+    \hline
+    \textbf{Use case id}          & UC-MA-002                                                   \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to delete images of an existing acquaintance from the system. \\
+
+    \hline
+    \textbf{Actor}                &
+    User (Primary)                                                                              \\
+
+    \hline
+    \textbf{Trigger}              &
+    User clicks the ``Delete'' button on a selected person or image                             \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item At least one acquaintance exists in the system
+        \item User has permission to manage acquaintances
+    \end{itemize}                                         \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item The selected person images are removed from the system
+        \item Related facial feature data is deleted from the recognition database
+        \item The acquaintances list is updated
+    \end{itemize}                   \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User opens the acquaintances management interface
+        \item System displays the list of registered persons
+        \item User selects a person
+        \item System displays associated images
+        \item User selects an image or the entire person profile
+        \item User clicks the ``Delete'' button
+        \item System displays a confirmation dialog
+        \item User confirms the deletion
+        \item System removes the selected images and facial data
+        \item System refreshes the acquaintances list
+    \end{enumerate}                                     \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User cancels deletion}
+        \item 1a. User clicks ``Cancel'' in the confirmation dialog
+        \item 1b. System aborts the deletion process
+        \item 1c. Data remains unchanged
+    \end{justify}                                  \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. System encounters storage or database error
+        \item 1b. System displays message ``Unable to delete person images. Please try again.''
+        \item 1c. User may retry or cancel the operation
+    \end{justify}      \\
+
+    \hline
+    \caption{Delete Person Images use case specification}
+    \label{tab:DeletePersonImages}
+\end{longtable}
+% Kết thúc của phần "Delete Person Images"
+
+\subsubsection{Usecase of Admin}
+
+\textbf{a. Manage all Users}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage all users.png}
+    \caption{Usecase - Admin Manage all Users}
+    \label{fig:Usecase - Admin Manage all Users}
+\end{figure}
+
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Add User:}
+This use case allows the admin to add a new user to the system by providing required information including email, password, full name, and phone number.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Add User                                                                                                                 \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAU-001                                                                                                              \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to add a new user to the system by providing required information including email, password, full name, and phone number. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                                          \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``Create new User'' button                                                                                                                  \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Admin has permission to manage users
+    \end{itemize}                                                                                                                \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item New user is added to the system database
+        \item User list is updated to include the new user
+        \item Admin is returned to the user management screen
+    \end{itemize}                                                                                                     \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin clicks ``Create new User'' button
+        \item System displays a form with fields:
+        \item Email
+        \item Password
+        \item Full Name
+        \item Phone Number
+        \item Admin fills in the required fields
+        \item Admin clicks ``Complete'' button
+        \item System validates input and saves the new user in the database
+        \item System confirms success and updates user list
+    \end{enumerate}                                                                                       \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin cancels adding user}
+        \item 1a. Admin clicks ``X'' or ``Cancel'' button
+        \item 1b. System discards input
+        \item 1c. Admin is returned to user management screen without creating a new user
+    \end{justify}                                                                         \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid input}
+        \item 1a. Admin enters incomplete or invalid information
+        \item 1b. System displays error messages indicating which fields need correction
+        \item 1c. Admin must correct input to proceed
+        \vspace{6pt}
+
+        \item \textbf{EF2: System fails to save user}
+        \item 2a. Database or network error prevents saving
+        \item 2b. System displays message ``Unable to add user. Please try again.''
+        \item 2c. Admin may retry or cancel operation
+    \end{justify}                                                                          \\
+
+    \hline
+    \caption{Add User use case specification}
+    \label{tab:AddUser}
+\end{longtable}
+
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Update User:}
+This use case allows the admin to update information of an existing user, specifically the full name and phone number.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Update User                                                                            \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAU-002                                                                            \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to update information of an existing user, specifically the full name and phone number. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                        \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``Update'' button on a selected user                                                                      \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item User exists in the system
+        \item Admin has permission to modify user information
+    \end{itemize}                                                                   \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User information is updated in the system database
+        \item User list displays updated information
+        \item Admin is returned to the user management screen
+    \end{itemize}                                                                \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin clicks ``Update'' button on a selected user
+        \item System displays a form pre-filled with the user's current information:
+        \item Full Name
+        \item Phone Number
+        \item Admin modifies the necessary fields
+        \item Admin clicks ``Update'' button
+        \item System validates input and saves the updated user information
+        \item System confirms success and updates the user list
+    \end{enumerate}                                            \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin cancels update}
+        \item 1a. Admin clicks ``Cancel'' or ``X'' button
+        \item 1b. System discards changes
+        \item 1c. Admin is returned to user management screen without saving
+    \end{justify}                                                    \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid input}
+        \item 1a. Admin enters incomplete or invalid information
+        \item 1b. System displays error messages indicating which fields need correction
+        \item 1c. Admin must correct input to proceed
+        \vspace{6pt}
+
+        \item \textbf{EF2: System fails to save user information}
+        \item 2a. Database or network error prevents saving
+        \item 2b. System displays message ``Unable to update user. Please try again.''
+        \item 2c. Admin may retry or cancel operation
+    \end{justify}                                        \\
+
+    \hline
+    \caption{Update User use case specification}
+    \label{tab:UpdateUser}
+\end{longtable}
+
+% ----------------
+
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete User:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete User                                                       \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAU-003                                                       \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to delete an existing user from the system.                        \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                   \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``Delete'' button on a selected user                                                 \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item User exists in the system
+        \item Admin has permission to delete users
+    \end{itemize}                                                         \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Selected user is removed from the system database
+        \item User list is updated to reflect deletion
+        \item Admin receives confirmation of successful deletion
+    \end{itemize}                                           \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin selects a user to delete
+        \item Admin clicks ``Delete'' button
+        \item System prompts for confirmation (optional)
+        \item Admin confirms deletion
+        \item System removes the user from the database
+        \item System updates the user list and displays confirmation message ``User deleted successfully''
+    \end{enumerate} \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin cancels deletion}
+        \item 1a. Admin clicks ``Cancel'' or ``X'' during confirmation
+        \item 1b. System does not delete the user
+        \item 1c. Admin remains on user management screen
+    \end{justify}                                     \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. Database or network error prevents deletion
+        \item 1b. System displays message ``Unable to delete user. Please try again.''
+        \item 1c. Admin may retry or cancel operation
+    \end{justify}                     \\
+
+    \hline
+    \caption{Delete User use case specification}
+    \label{tab:DeleteUser}
+\end{longtable}
+
+% -------------------
+
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Find User:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Find User                                                                                                                                                               \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAU-004                                                                                                                                                             \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the user to search for existing users in the system by entering search criteria such as full name, email, or phone number. The search is performed in real time as the user types. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                                                                                         \\
+
+    \hline
+    \textbf{Trigger}              &
+    User enters search input in the search field                                                                                                                                                            \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item User is logged in
+        \item User has permission to view users
+        \item There are existing users in the system database
+    \end{itemize}                                                                                                                                                    \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item System displays matching users based on input
+        \item User can select from search results or refine search input
+    \end{itemize}                                                                                                                                         \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item User focuses on the search field
+        \item User types a search term (full name, email, phone number)
+        \item System performs real-time search as each character is entered
+        \item System displays matching users dynamically below the search field
+        \item User may refine input to narrow down results
+        \item User selects desired user from the search results
+    \end{enumerate}                                                                                                                                  \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: User clears search input}
+        \item 1a. User clears the search field
+        \item 1b. System removes search results and displays default user list
+    \end{justify}                                                                                                                                   \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Search fails}
+        \item 1a. System encounters a database or network error during search
+        \item 1b. System displays message ``Unable to perform search. Please try again.''
+        \item 1c. User may retry or cancel the search
+    \end{justify}                                                                                                                        \\
+
+    \hline
+    \caption{Find User use case specification}
+    \label{tab:FindUser}
+\end{longtable}
+
+\newpage
+\textbf{b. Manage all Cameras}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage all Cameras.png}
+    \caption{Usecase - Admin Manage all Cameras}
+    \label{fig:Usecase - Admin Manage all Cameras}
+\end{figure}
+
+% Bắt đầu của phần "Add Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Add Camera:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Add Camera                                                                                                                                                                    \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAC-001                                                                                                                                                                   \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to add a new camera to the system by entering required information including camera name, URL stream, camera location, password, and selecting the owner from a dropdown list. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                                                                                               \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``Add Camera'' button                                                                                                                                                                            \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Admin has permission to manage cameras
+    \end{itemize}                                                                                                                                                                   \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item New camera is added to the system database
+        \item Camera list is updated to include the new camera
+        \item Admin is returned to the camera management screen
+    \end{itemize}                                                                                                                                                        \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin clicks ``Add Camera'' button
+        \item System displays a form with fields:
+        \item[] Camera Name
+        \item[] URL Stream
+        \item[] Camera Location
+        \item[] Password
+        \item[] Owner (dropdown selection)
+        \item Admin fills in the required fields
+        \item Admin clicks ``Complete'' button
+        \item System validates input and saves the new camera in the database
+        \item System confirms success and updates camera list
+    \end{enumerate}                                                                                                                                          \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin cancels adding camera}
+        \item 1a. Admin clicks ``X'' or ``Cancel'' button
+        \item 1b. System discards input
+        \item 1c. Admin is returned to camera management screen without creating a new camera
+    \end{justify}                                                                                                                          \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid input}
+        \item 1a. Admin enters incomplete or invalid information
+        \item 1b. System displays error messages indicating which fields need correction
+        \item 1c. Admin must correct input to proceed
+        \vspace{6pt}
+
+        \item \textbf{EF2: System fails to save camera}
+        \item 2a. Database or network error prevents saving
+        \item 2b. System displays message ``Unable to add camera. Please try again.''
+        \item 2c. Admin may retry or cancel operation
+    \end{justify}                                                                                                                               \\
+
+    \hline
+    \caption{Add Camera use case specification}
+    \label{tab:AddCamera}
+\end{longtable}
+% Kết thúc của phần "Add Camera"
+
+% Bắt đầu của phần "Update Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Update Camera:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Update Camera                                                                                       \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAC-002                                                                                         \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to update information of an existing camera, specifically the camera name, location, and URL stream. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                     \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``Update'' button on a selected camera                                                                                 \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Camera exists in the system
+        \item Admin has permission to modify camera information
+    \end{itemize}                                                                              \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Camera information is updated in the system database
+        \item Camera list displays updated information
+        \item Admin is returned to the camera management screen
+    \end{itemize}                                                                           \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin clicks ``Update'' button on a selected camera
+        \item System displays a form pre-filled with the camera's current information:
+        \item[] Camera Name
+        \item[] Camera Location
+        \item[] URL Stream
+        \item Admin modifies the necessary fields
+        \item Admin clicks ``Complete'' button
+        \item System validates input and saves the updated camera information
+        \item System confirms success and updates the camera list
+    \end{enumerate}                                                       \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin cancels update}
+        \item 1a. Admin clicks ``Cancel'' or ``X'' button
+        \item 1b. System discards changes
+        \item 1c. Admin is returned to camera management screen without saving changes
+    \end{justify}                                                       \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Invalid input}
+        \item 1a. Admin enters incomplete or invalid information
+        \item 1b. System displays error messages indicating which fields need correction
+        \item 1c. Admin must correct input to proceed
+        \vspace{6pt}
+
+        \item \textbf{EF2: System fails to save camera information}
+        \item 2a. Database or network error prevents saving
+        \item 2b. System displays message ``Unable to update camera. Please try again.''
+        \item 2c. Admin may retry or cancel operation
+    \end{justify}                                                     \\
+
+    \hline
+    \caption{Update Camera use case specification}
+    \label{tab:UpdateCamera}
+\end{longtable}
+% Kết thúc của phần "Update Camera"
+
+% Bắt đầu của phần "Delete Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Delete Camera:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Delete Camera                                                         \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAC-003                                                           \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to delete an existing camera from the system.                          \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                       \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``Delete'' button on a selected camera                                                   \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Camera exists in the system
+        \item Admin has permission to delete cameras
+    \end{itemize}                                                           \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Selected camera is removed from the system database
+        \item Camera list is updated to reflect deletion
+        \item Admin receives confirmation of successful deletion
+    \end{itemize}                                              \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin selects a camera to delete
+        \item Admin clicks ``Delete'' button
+        \item System prompts for confirmation (optional)
+        \item Admin confirms deletion
+        \item System removes the camera from the database
+        \item System updates the camera list and displays confirmation message ``Camera deleted successfully''
+    \end{enumerate} \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin cancels deletion}
+        \item 1a. Admin clicks ``Cancel'' or ``X'' during confirmation
+        \item 1b. System does not delete the camera
+        \item 1c. Admin remains on camera management screen
+    \end{justify}                                         \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Deletion fails}
+        \item 1a. Database or network error prevents deletion
+        \item 1b. System displays message ``Unable to delete camera. Please try again.''
+        \item 1c. Admin may retry or cancel operation
+    \end{justify}                       \\
+
+    \hline
+    \caption{Delete Camera use case specification}
+    \label{tab:DeleteCamera}
+\end{longtable}
+% Kết thúc của phần "Delete Camera"
+
+% Bắt đầu của phần "Find Camera"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Find Camera:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Find Camera                                                                                                                                               \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMAC-004                                                                                                                                               \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to search for cameras in the system using criteria such as camera name, location, URL stream, or associated user information including full name or email. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                                                                           \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin enters search input in the camera search field                                                                                                                                      \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Admin has permission to view cameras
+        \item At least one camera exists in the system database
+    \end{itemize}                                                                                                                                    \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item System displays matching cameras based on the search input
+        \item Admin can select a camera from the search results or refine the search input
+    \end{itemize}                                                                                                         \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin focuses on the search field
+        \item Admin types search criteria (camera name, location, URL, owner full name, owner email)
+        \item System performs real-time search as each character is entered
+        \item System displays matching cameras dynamically below the search field
+        \item Admin may refine input to narrow down results
+        \item Admin selects desired camera from the search results
+    \end{enumerate}                                                                                               \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin clears search input}
+        \item 1a. Admin clears the search field
+        \item 1b. System removes search results and displays default camera list
+    \end{justify}                                                                                                                   \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Search fails}
+        \item 1a. System encounters a database or network error during search
+        \item 1b. System displays message ``Unable to perform search. Please try again.''
+        \item 1c. Admin may retry or cancel the search
+    \end{justify}                                                                                                          \\
+
+    \hline
+    \caption{Find Camera use case specification}
+    \label{tab:FindCamera}
+\end{longtable}
+% Kết thúc của phần "Find Camera"
+
+\newpage
+\textbf{c. Manage Messages}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Manage messages.png}
+    \caption{Usecase - Admin Manage all Messages}
+    \label{fig:Usecase - Admin Manage all Messages}
+\end{figure}
+
+% Bắt đầu của phần "Manage Messages"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{Manage Messages:}
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & Manage Messages                                                                                                               \\
+
+    \hline
+    \textbf{Use case id}          & UC-UMM-001                                                                                                                    \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to communicate with selected users through a chat interface, viewing chat history and sending/receiving messages in real time. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                                               \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin selects a user to chat with                                                                                                                             \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Admin has permission to communicate with users
+        \item User exists in the system
+        \item Previous chat history exists (optional)
+    \end{itemize}                                                                                                           \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Chat window displays all messages between admin and selected user
+        \item Admin can send and receive messages in real time
+        \item Messages are stored in the system database
+    \end{itemize}                                                                                        \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin selects a user from the user list
+        \item System opens a chat window with the selected user
+        \item System retrieves and displays all previous messages between admin and the user
+        \item Admin types a message and clicks ``Send''
+        \item System delivers the message to the user and stores it in the database
+        \item System displays new incoming messages from the user in real time
+    \end{enumerate}                                                                           \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Admin closes chat window}
+        \item 1a. Admin clicks ``Close'' or ``X'' on chat window
+        \item 1b. System closes the chat window
+        \item 1c. Chat session remains active for receiving messages in background (optional)
+    \end{justify}                                                                          \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Message delivery fails}
+        \item 1a. Network or system error prevents sending a message
+        \item 1b. System displays error message ``Unable to send message. Please try again.''
+        \item 1c. Admin may retry sending the message
+        \vspace{6pt}
+
+        \item \textbf{EF2: Chat retrieval fails}
+        \item 2a. System fails to retrieve chat history
+        \item 2b. System displays message ``Unable to load chat history. Please try again.''
+        \item 2c. Admin may retry or cancel the chat session
+    \end{justify}                                                                          \\
+
+    \hline
+    \caption{Manage Messages use case specification}
+    \label{tab:ManageMessages}
+\end{longtable}
+% Kết thúc của phần "Manage Messages"
+
+\newpage
+\textbf{d. View Statistics}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=8cm]{figures/Admin View statistics.png}
+    \caption{Usecase - Admin Manage all Messages}
+    \label{fig:Usecase - View Statistics}
+\end{figure}
+
+% Bắt đầu của phần "View Statistics"
+\newpage
+\fontsize{13pt}{15.6pt}\selectfont
+\textbf{View Statistics:}
+This use case allows the admin to view system statistics, including the number of users, total cameras, and number of cameras currently online.
+
+\fontsize{13pt}{15.6pt}\selectfont
+\begin{longtable}{|p{4cm}|p{10cm}|}
+    \hline
+    \textbf{Use case name}        & View Statistics                                                                                                 \\
+
+    \hline
+    \textbf{Use case id}          & UC-UVS-001                                                                                                      \\
+
+    \hline
+    \textbf{Use case description} &
+    This use case allows the admin to view system statistics, including the number of users, total cameras, and number of cameras currently online. \\
+
+    \hline
+    \textbf{Actor}                &
+    Admin (Primary)                                                                                                                                 \\
+
+    \hline
+    \textbf{Trigger}              &
+    Admin clicks ``View Statistics'' button                                                                                                         \\
+
+    \hline
+    \textbf{Pre-condition}        &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item Admin is logged in
+        \item Admin has permission to view system statistics
+    \end{itemize}                                                                                             \\
+
+    \hline
+    \textbf{Post-condition}       &
+    \vspace{-8pt}
+    \begin{itemize}
+        \item System displays the statistics:
+        \item Total number of users
+        \item Total number of cameras
+        \item Number of cameras currently online
+    \end{itemize}                                                                                                         \\
+
+    \hline
+    \textbf{Basic flow}           &
+    \vspace{-8pt}
+    \begin{enumerate}
+        \item Admin clicks ``View Statistics'' button
+        \item System retrieves statistics data from the database
+        \item System displays:
+        \item Total users
+        \item Total cameras
+        \item Cameras currently online
+        \item Admin views the statistics
+    \end{enumerate}                                                                                         \\
+
+    \hline
+    \textbf{Alternative flow}     &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{AF1: Refresh statistics}
+        \item 1a. Admin clicks ``Refresh'' button
+        \item 1b. System re-fetches statistics and updates the display
+    \end{justify}                                                                                   \\
+
+    \hline
+    \textbf{Exception flow}       &
+    \vspace{-16pt}
+    \begin{justify}
+        \item \textbf{EF1: Unable to retrieve statistics}
+        \item 1a. Database or network error prevents retrieval
+        \item 1b. System displays message ``Unable to load statistics. Please try again.''
+        \item 1c. Admin may retry the operation
+    \end{justify}                                                               \\
+
+    \hline
+    \caption{View Statistics use case specification}
+    \label{tab:ViewStatistics}
+\end{longtable}
+% Kết thúc của phần "View Statistics"
+
+\section{Sequence Diagram}
+
+\subsection{Sequence Diagram for User}
+
+\newpage
+\section{Sequence Diagram}
+
+\subsection{Sequence Diagram for User}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq register account.png}
+    \caption{Register Account Sequence Diagram}
+    \label{fig:Register Account Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq reset password.png}
+    \caption{Reset Password Sequence Diagram}
+    \label{fig:Reset Password Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq login.png}
+    \caption{Login Sequence Diagram}
+    \label{fig:Login Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq logout.png}
+    \caption{Logout Sequence Diagram}
+    \label{fig:Logout Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq update profile.png}
+    \caption{Update Profile Sequence Diagram}
+    \label{fig:Update Profile Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq add noti account.png}
+    \caption{Add Notification Account Sequence Diagram}
+    \label{fig:Add Notification Account Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete noti account.png}
+    \caption{Delete Notification Account Sequence Diagram}
+    \label{fig:Delete Notification Account Sequence Diagram}
+\end{figure}
+
+\subsubsection{Manage Personal Cameras}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq add camera.png}
+    \caption{Add Camera Sequence Diagram}
+    \label{fig:Add Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq update camera.png}
+    \caption{Update Camera Sequence Diagram}
+    \label{fig:Update Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete camera.png}
+    \caption{Delete Camera Sequence Diagram}
+    \label{fig:Delete Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq view camera.png}
+    \caption{View Camera Sequence Diagram}
+    \label{fig:View Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq add restricted zone.png}
+    \caption{Add Restricted Zone Sequence Diagram}
+    \label{fig:Add Restricted Zone Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete restricted zone.png}
+    \caption{Delete Restricted Zone Sequence Diagram}
+    \label{fig:Delete Restricted Zone Sequence Diagram}
+\end{figure}
+
+\subsubsection{Manage saved Videos}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq view saved videos.png}
+    \caption{View saved Videos Sequence Diagram}
+    \label{fig:View saved Videos Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete saved video.png}
+    \caption{Delete saved Videos Sequence Diagram}
+    \label{fig:Delete saved Videos Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq download saved video.png}
+    \caption{Download saved Videos Sequence Diagram}
+    \label{fig:Download saved Videos Sequence Diagram}
+\end{figure}
+
+\subsubsection{Manage saved Images}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq view saved images.png}
+    \caption{View saved Images Sequence Diagram}
+    \label{fig:View saved Images Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete saved image.png}
+    \caption{Delete saved Images Sequence Diagram}
+    \label{fig:Delete saved Images Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq download saved image.png}
+    \caption{Download saved Images Sequence Diagram}
+    \label{fig:Download saved Images Sequence Diagram}
+\end{figure}
+
+\subsubsection{Communicate with Admin}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq chat with admin.png}
+    \caption{Chat with Admin Sequence Diagram}
+    \label{fig:Chat with Admin Sequence Diagram}
+\end{figure}
+
+\subsubsection{Manage Acquaintances}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq add person images.png}
+    \caption{Add Person Image Sequence Diagram}
+    \label{fig:Add Person Image Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete person images.png}
+    \caption{Delete Person Image Sequence Diagram}
+    \label{fig:Delete Person Image Sequence Diagram}
+\end{figure}
+
+\subsection{Sequence Diagram for Admin}
+
+\subsubsection{Manage all Users}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq add user.png}
+    \caption{Admin add User Sequence Diagram}
+    \label{fig:Admin add User Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq update user.png}
+    \caption{Admin update User Sequence Diagram}
+    \label{fig:Admin update User Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq delete user.png}
+    \caption{Admin delete User Sequence Diagram}
+    \label{fig:Admin delete User Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq find user.png}
+    \caption{Admin find User Sequence Diagram}
+    \label{fig:Admin find User Sequence Diagram}
+\end{figure}
+
+\subsubsection{Manage all Cameras}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq admin add camera.png}
+    \caption{Admin add Camera Sequence Diagram}
+    \label{fig:Admin add Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq admin update camera.png}
+    \caption{Admin update Camera Sequence Diagram}
+    \label{fig:Admin update Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq admin delete camera.png}
+    \caption{Admin delete Camera Sequence Diagram}
+    \label{fig:Admin delete Camera Sequence Diagram}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq admin find camera.png}
+    \caption{Admin find Camera Sequence Diagram}
+    \label{fig:Admin find Camera Sequence Diagram}
+\end{figure}
+
+\subsubsection{Manage messages}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq manage messages.png}
+    \caption{Admin manage Messages Sequence Diagram}
+    \label{fig:Admin manage Messages Sequence Diagram}
+\end{figure}
+
+\subsubsection{View Statistics}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/sq view statistics.png}
+    \caption{Admin view Statistics Sequence Diagram}
+    \label{fig:Admin view Statistics Sequence Diagram}
+\end{figure}
+
+\section{Database Schema}
+
+\subsection{Defined Tables}
+
+\noindent Primary key: \underline{MABP}\par
+\noindent Foreign key: \textbf{MABP}\par
+\noindent Primary and Foreign key: \textbf{ \underline{MAPD, MAHP}}\par
+
+\begin{itemize}
+    \item \texttt{profiles} (\underline{\textbf{id}}, full\_name, phone\_number, created\_at, updated\_at)
+
+    \item \texttt{user\_roles} (\underline{id}, \textbf{user\_id}, role, created\_at)
+
+    \item \texttt{notification\_accounts} (\underline{id}, \textbf{user\_id}, type, value, created\_at)
+
+    \item \texttt{cameras} (\underline{id}, \textbf{user\_id}, name, stream\_url, location, is\_online, created\_at, updated\_at, password)
+
+    \item \texttt{restricted\_zones} (\underline{id}, \textbf{user\_id}, \textbf{camera\_id}, name, polygon\_points, created\_at, updated\_at)
+
+    \item \texttt{conversations} (\underline{id}, \textbf{user\_id}, created\_at, updated\_at, last\_message, unread\_count)
+
+    \item \texttt{messages} (\underline{id}, \textbf{conversation\_id}, sender\_id, content, is\_admin, is\_read, created\_at)
+
+\end{itemize}
+
+\subsection{Table Description}
+
+\newcolumntype{C}[1]{>{\hsize=#1\hsize}X}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \scriptsize % Use a smaller font to help fit content and avoid overfull hbox
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.10}|C{0.30}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field}      & \textbf{Description}                                                                                        & \textbf{Data Type} & \textbf{Key} & \textbf{Not Null} \\
+        \hline
+        1           & UID                 & UUID stands for ``Universally Unique Identifier.'' It is a 36-character string used as a unique identifier. & UUID               & Primary Key  & X                 \\
+        \hline
+        2           & Created\_at         & Created Time                                                                                                & TIMESTAMP          &              &                   \\
+        \hline
+        3           & Updated\_at         & Updated Time                                                                                                & TIMESTAMP          &              &                   \\
+        \hline
+        4           & Email               & User email                                                                                                  & VARCHAR(255)       &              &                   \\
+        \hline
+        5           & Phone               & Phone number                                                                                                & TEXT               &              &                   \\
+        \hline
+        6           & Confirmed\_at       & Confirmed Time (Email)                                                                                      & TIMESTAMP          &              &                   \\
+        \hline
+        7           & Encrypted\_password & Hashed password                                                                                             & VARCHAR(255)       &              &                   \\
+        \hline
+    \end{tabularx}
+    \normalsize % Restore font size
+    \caption{User Table}
+    \label{tab:user_table}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.20}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field} & \textbf{Description} & \textbf{Data Type}       & \textbf{Key}                             & \textbf{Not Null} \\
+        \hline
+        1           & id             & Unique profile ID    & UUID                     & Primary Key, Foreign Key (auth.users.id) & X                 \\
+        \hline
+        2           & full\_name     & User full name       & TEXT                     &                                          & X                 \\
+        \hline
+        3           & phone\_number  & Phone number         & TEXT                     &                                          &                   \\
+        \hline
+        4           & created\_at    & Created timestamp    & TIMESTAMP WITH TIME ZONE &                                          &                   \\
+        \hline
+        5           & updated\_at    & Updated timestamp    & TIMESTAMP WITH TIME ZONE &                                          &                   \\
+        \hline
+    \end{tabularx}
+    \caption{Profiles Table}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field} & \textbf{Description} & \textbf{Data Type}       & \textbf{Key}                & \textbf{Not Null} \\
+        \hline
+        1           & id             & Unique user role ID  & UUID                     & Primary Key                 & X                 \\
+        \hline
+        2           & user\_id       & Associated user ID   & UUID                     & Foreign Key (auth.users.id) & X                 \\
+        \hline
+        3           & role           & User role            & USER-DEFINED             &                             & X                 \\
+        \hline
+        4           & created\_at    & Created timestamp    & TIMESTAMP WITH TIME ZONE &                             &                   \\
+        \hline
+    \end{tabularx}
+    \caption{User Roles Table}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field} & \textbf{Description}           & \textbf{Data Type}       & \textbf{Key} & \textbf{Not Null} \\
+        \hline
+        1           & id             & Unique notification account ID & UUID                     & Primary Key  & X                 \\
+        \hline
+        2           & user\_id       & Associated user ID             & UUID                     &              & X                 \\
+        \hline
+        3           & type           & Notification type              & USER-DEFINED             &              & X                 \\
+        \hline
+        4           & value          & Notification value             & TEXT                     &              & X                 \\
+        \hline
+        5           & created\_at    & Created timestamp              & TIMESTAMP WITH TIME ZONE &              & X                 \\
+        \hline
+    \end{tabularx}
+    \caption{Notification Accounts Table}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field} & \textbf{Description}        & \textbf{Data Type}       & \textbf{Key}                & \textbf{Not Null} \\
+        \hline
+        1           & id             & Unique camera ID            & UUID                     & Primary Key                 & X                 \\
+        \hline
+        2           & user\_id       & User ID who owns the camera & UUID                     & Foreign Key (auth.users.id) & X                 \\
+        \hline
+        3           & name           & Camera name                 & TEXT                     &                             & X                 \\
+        \hline
+        4           & stream\_url    & URL of the camera stream    & TEXT                     &                             & X                 \\
+        \hline
+        5           & location       & Camera location description & TEXT                     &                             &                   \\
+        \hline
+        6           & is\_online     & Camera online status        & BOOLEAN                  &                             &                   \\
+        \hline
+        7           & created\_at    & Created timestamp           & TIMESTAMP WITH TIME ZONE &                             &                   \\
+        \hline
+        8           & updated\_at    & Updated timestamp           & TIMESTAMP WITH TIME ZONE &                             &                   \\
+        \hline
+        9           & password       & Optional camera password    & TEXT                     &                             &                   \\
+        \hline
+    \end{tabularx}
+    \caption{Cameras Table}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field}  & \textbf{Description}      & \textbf{Data Type}       & \textbf{Key}                    & \textbf{Not Null} \\
+        \hline
+        1           & id              & Unique restricted zone ID & UUID                     & Primary Key                     & X                 \\
+        \hline
+        2           & user\_id        & Associated user ID        & UUID                     &                                 & X                 \\
+        \hline
+        3           & camera\_id      & Associated camera ID      & UUID                     & Foreign Key (public.cameras.id) & X                 \\
+        \hline
+        4           & name            & Restricted zone name      & TEXT                     &                                 & X                 \\
+        \hline
+        5           & polygon\_points & Coordinates defining zone & JSONB                    &                                 & X                 \\
+        \hline
+        6           & created\_at     & Created timestamp         & TIMESTAMP WITH TIME ZONE &                                 &                   \\
+        \hline
+        7           & updated\_at     & Updated timestamp         & TIMESTAMP WITH TIME ZONE &                                 &                   \\
+        \hline
+    \end{tabularx}
+    \caption{Restricted Zones Table}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field} & \textbf{Description}                  & \textbf{Data Type}       & \textbf{Key}                     & \textbf{Not Null} \\
+        \hline
+        1           & id             & Unique conversation ID                & UUID                     & Primary Key                      & X                 \\
+        \hline
+        2           & user\_id       & User who participates in conversation & UUID                     & Foreign Key (public.profiles.id) & X                 \\
+        \hline
+        3           & created\_at    & Created timestamp                     & TIMESTAMP WITH TIME ZONE &                                  & X                 \\
+        \hline
+        4           & updated\_at    & Updated timestamp                     & TIMESTAMP WITH TIME ZONE &                                  & X                 \\
+        \hline
+        5           & last\_message  & Last message text                     & TEXT                     &                                  &                   \\
+        \hline
+        6           & unread\_count  & Number of unread messages             & INTEGER                  &                                  &                   \\
+        \hline
+    \end{tabularx}
+    \caption{Conversations Table Schema}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabularx}{\textwidth}{|C{0.05}|C{0.15}|C{0.40}|C{0.15}|C{0.15}|C{0.10}|}
+        \hline
+        \textbf{ID} & \textbf{Field}   & \textbf{Description}       & \textbf{Data Type}       & \textbf{Key}                          & \textbf{Not Null} \\
+        \hline
+        1           & id               & Unique message ID          & UUID                     & Primary Key                           & X                 \\
+        \hline
+        2           & conversation\_id & Associated conversation ID & UUID                     & Foreign Key (public.conversations.id) & X                 \\
+        \hline
+        3           & sender\_id       & Sender's user ID           & UUID                     &                                       & X                 \\
+        \hline
+        4           & content          & Message text               & TEXT                     &                                       & X                 \\
+        \hline
+        5           & is\_admin        & Whether sender is admin    & BOOLEAN                  &                                       & X                 \\
+        \hline
+        6           & is\_read         & Whether message is read    & BOOLEAN                  &                                       & X                 \\
+        \hline
+        7           & created\_at      & Created timestamp          & TIMESTAMP WITH TIME ZONE &                                       & X                 \\
+        \hline
+    \end{tabularx}
+    \caption{Messages Table Schema}
+\end{table}
+
+\section{Website Diagram}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=16cm]{figures/Pi Database.png}
+    \caption{Final Diagram}
+    \label{fig:Final Diagram}
+\end{figure}
