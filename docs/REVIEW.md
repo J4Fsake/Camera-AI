@@ -1,0 +1,57 @@
+# Code Review — Camera-AI (baseline 2026-10-26, commit 3505bde)
+
+Review tĩnh toàn bộ repo. Mỗi vấn đề có ID để `docs/PLAN.md` tham chiếu. Khi một task sửa xong, đổi cột **Trạng thái** thành `FIXED (<task-id>)`.
+
+Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
+
+## Bảo mật (SEC)
+
+| ID | Mức | Vấn đề | Vị trí | Trạng thái |
+|---|---|---|---|---|
+| SEC-1 | 🔴 | `.env` chứa Gmail app password và Telegram bot token, đã commit vào git (nằm trong history). | `CameraServer/.env` | FIXED (P0-1) |
+| SEC-2 | 🔴 | Path traversal: `camera_id`, `day`, `image_name`, `album_name`, `file.filename` không được kiểm tra. `/videos/delete` có thể `rmtree` thư mục bất kỳ, `/known_faces/delete` xoá file bất kỳ, `/known_faces/upload` ghi file ra chỗ bất kỳ, `/get_images/...` zip thư mục bất kỳ. `Helper.datetime_safe` chỉ xoá chuỗi `..`, không đủ. | `api/video_routes.py:46,63,78` · `api/image_routes.py:50,78,122,152,164,201` · `utils/helper.py:12` | OPEN |
+| SEC-3 | 🔴 | Không có auth trên các REST endpoint và trên `/ws_camera`: ai cũng đẩy được frame giả, bật/tắt AI, xoá video, upload khuôn mặt. Tạo recorder cho id tuỳ ý thì server sẽ load model, dễ bị DoS. | toàn bộ `api/*` · `api/ws_routes.py:16` | OPEN |
+| SEC-4 | 🟠 | Token stream không gắn với `camera_id`, không hết hạn, và được ghi vào dict mà không có lock. | `api/stream_routes.py:18` · `api/auth_routes.py:35` | OPEN |
+| SEC-5 | 🟠 | Luồng "camera password": browser tự sinh mật khẩu, ghi SHA-256 không salt vào DB rồi gửi bản gốc lên server. Cách này không chứng minh được quyền sở hữu, và bị race khi 2 người xem cùng lúc. | `Website/.../CameraView.tsx:122-145` · `utils/helper.py:6` | OPEN |
+| SEC-6 | 🟠 | Server dùng publishable (anon) key trong khi RLS chặn đọc theo `auth.uid()`. Hoặc RLS đã bị tắt ngoài migration, hoặc các truy vấn `.single()` sẽ lỗi. Backend cần key service-role riêng, không mang tiền tố `VITE_`. | `core/config.py:7` · `database/repositories/*` | OPEN |
+| SEC-7 | 🟠 | `Admin.tsx` gọi `supabase.auth.admin.*` từ browser, việc này cần service_role key. Nghĩa là hoặc trang Admin hỏng, hoặc key đã bị lộ. | `Website/.../Admin.tsx:176,344,386,429` | OPEN |
+| SEC-8 | 🟡 | CORS `*`; WS/HTTP không có TLS; client camera không xác thực. | `main.py:15` · `Clients/*` | OPEN |
+
+## Bug logic / flow (BUG)
+
+| ID | Mức | Vấn đề | Vị trí | Trạng thái |
+|---|---|---|---|---|
+| BUG-1 | 🟠 | Video ghi với fps cố định 15, trong khi tốc độ xử lý thật dao động, nên video phát nhanh hoặc chậm sai thực tế và mỗi đoạn không đúng 60s. Timeline của VideoPlayback dựa trên giờ hệ thống nên bị lệch với video. | `services/streamming_service.py:85-87,401-403` | OPEN |
+| BUG-2 | 🟠 | Camera ngắt kết nối thì writer không được release (`finally` của WS không làm gì, `stop_all()` không bao giờ được gọi khi shutdown). Kết quả: mp4 cuối thiếu moov atom nên không phát được, `meta.end = null` nên UI ẩn đoạn đó, và thread của recorder chạy mãi. | `api/ws_routes.py:50` · `services/camera_service.py:30` | OPEN |
+| BUG-3 | 🟠 | DeepSORT nhận detection cũ trên 4/5 frame nên box bị dính ở vị trí cũ. Khi không có detection, wrapper không gọi `update_tracks`, nên track không già đi theo `max_age`. | `services/streamming_service.py:153-157` · `ai/trackers/deepsort_tracker.py:30` | OPEN |
+| BUG-4 | 🟠 | Profile gọi `POST /update_noti_accounts` nhưng endpoint này không tồn tại. Tài khoản thông báo chỉ được load một lần khi tạo recorder. | `Website/.../Profile.tsx:384` · `services/streamming_service.py:31` | OPEN |
+| BUG-5 | 🟡 | Ảnh sự kiện đặt tên theo `HHMMSS`, nên 2 sự kiện trong cùng 1 giây ghi đè nhau. | `services/file_service.py:54-60` | OPEN |
+| BUG-6 | 🟡 | `event_queue.put(e)` là lệnh chặn, nên worker sự kiện chậm sẽ treo pipeline chính. | `services/streamming_service.py:195` | OPEN |
+| BUG-7 | 🟡 | Lỗi khi gửi thông báo bị nuốt bằng `except: pass`, không log, không retry. Chống spam theo `track_id`, nên DeepSORT đổi ID là spam lại. | `services/notification_service.py:56-75` | OPEN |
+| BUG-8 | 🟡 | Video ghi kèm box và FPS đã vẽ lên frame, không phải frame gốc, nên mất giá trị làm bằng chứng. | `services/streamming_service.py:264` | OPEN |
+| BUG-9 | ⚪ | Intrusion dùng tâm box (`bbox_to_center`), trong khi zone vẽ trên sàn thì nên dùng điểm chân. | `services/intrusion_service.py:27` | OPEN |
+| BUG-10 | ⚪ | Cột `person_detection_enabled` / `face_recognition_enabled` không có trong migration. URL server xử lý không thống nhất giữa các trang (VideoPlayback cắt `/stream...`, các trang khác thì không). | `supabase/migrations` · `VideoPlayback.tsx:62` | OPEN |
+| BUG-11 | ⚪ | `zip_folder` cache file zip ngay trong thư mục dữ liệu và xoá bằng background task, nên 2 request đồng thời bị race. | `services/file_service.py:68-95` | OPEN |
+| BUG-12 | ⚪ | `get_state_of_camera` trả về `""` khi không có dữ liệu, `.single()` sẽ ném lỗi nếu camera không tồn tại, và `stop()` không join thread. | `database/repositories/camera_repository.py:43` | OPEN |
+
+## Hiệu năng / queue / truyền video (PERF)
+
+| ID | Mức | Vấn đề | Vị trí | Trạng thái |
+|---|---|---|---|---|
+| PERF-1 | 🔴 | `generate_frames` chạy vòng lặp bận: encode lại cùng một frame liên tục, không chờ frame mới, không giới hạn tốc độ, và mỗi viewer encode riêng. Đây là generator đồng bộ chạy trong hàm async, nên `imencode` và `time.sleep` **chặn event loop**. | `services/streamming_service.py:457-468` · `api/stream_routes.py:38` | OPEN |
+| PERF-2 | 🟠 | WS handler `imdecode` trên event loop và decode cả những frame mà queue sẽ bỏ. `get_or_create` (truy vấn Supabase và load 4 model) chạy trong hàm async, nên server đứng vài giây. | `api/ws_routes.py:16,28-31` · `api/zones_routes.py:18` | OPEN |
+| PERF-3 | 🟠 | Mỗi lần cập nhật embedding, code tạo mới `FaceRecognizer`, tức load lại RetinaFace và ArcFace ngay trong vòng xử lý (lúc khởi động đã 2 lần). | `services/streamming_service.py:58,178-183` · `ai/recognizers/uniface_recognizer.py:12` | OPEN |
+| PERF-4 | 🟠 | Face recognition chạy đồng bộ trong pipeline (khoảng 50–100ms mỗi crop trên CPU). Phép so khớp là vòng for O(N·M) bằng Python. | `services/streamming_service.py:225` · `ai/recognizers/uniface_recognizer.py:55` | OPEN |
+| PERF-5 | 🟠 | Mỗi camera tự load một bộ model riêng (YOLO, DeepSORT, RetinaFace, ArcFace), nên RAM tăng tuyến tính và không batch được giữa các camera. | `services/streamming_service.py:40-43` | OPEN |
+| PERF-6 | 🟡 | `frame_skip` tiết kiệm được YOLO nhưng embedder của DeepSORT vẫn chạy mỗi frame. | `ai/trackers/deepsort_tracker.py:13` | OPEN |
+| PERF-7 | 🟡 | Truyền video bằng JPEG từng frame qua WS (khoảng 1–1.5 MB/s mỗi camera ở 640x360), không có timestamp hay seq, client sleep cố định `1/30`. MJPEG cho viewer có độ trễ cao và không scale. | `Clients/*.py` · `api/stream_routes.py` | OPEN |
+
+## Vận hành / repo (OPS)
+
+| ID | Mức | Vấn đề | Trạng thái |
+|---|---|---|---|
+| OPS-1 | 🟠 | Git pack nặng 1.7GB do commit mp4, npy, `.pth`, `.vs/`, `__pycache__`. Không có `.gitignore` ở root. | FIXED (P0-1) |
+| OPS-2 | 🟠 | Không có `requirements.txt`, Dockerfile, hay cấu hình typed. Đường dẫn model là kiểu Windows và tính theo cwd. | OPEN |
+| OPS-3 | 🟡 | Logging chỉ dùng `print` và `verbose`. Không có metrics hay healthcheck. | OPEN |
+| OPS-4 | 🟡 | `unit_test/` là script chạy tay. Không có pytest, CI, hay load test. | OPEN |
+| OPS-5 | ⚪ | Code chết: `mobilenet_detector`, `twilio`/SMS chưa nối vào đâu, `Website/package-lock.json` thừa. | OPEN |
