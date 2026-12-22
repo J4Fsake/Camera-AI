@@ -1,0 +1,74 @@
+# Kế hoạch cải tiến Camera-AI
+
+Mục tiêu là biến project thành một hệ thống camera AI có kiến trúc rõ ràng, an toàn, đo đạc được, để trình bày khi phỏng vấn. Danh sách lỗi gốc nằm ở `docs/REVIEW.md`, số liệu đo trước/sau ở `docs/BENCHMARKS.md`.
+
+## Cách dùng
+
+- Mỗi phiên làm **một task**: chạy `/next-task` (tự chọn task `TODO` đầu tiên đã đủ phụ thuộc) hoặc `/task P1-3`.
+- Brief chi tiết của từng task nằm ở `docs/prompts/<ID>.md`, quy trình chung ở `docs/prompts/README.md`.
+- Trạng thái: `TODO` → `IN PROGRESS` → `DONE` (hoặc `BLOCKED: <lý do>`). Cuối phiên ghi một dòng vào Changelog.
+
+## Kiến trúc đích
+
+```
+Camera (Pi/Webcam) ──H.264 RTSP/WHIP──▶ MediaMTX ──WebRTC/LL-HLS──▶ Browser (live)
+                                          │  └─ ghi fMP4 segment ──▶ Playback (HLS)
+                                          └─RTSP─▶ AI Worker: decode → YOLO (ORT/OpenVINO/TRT, batch)
+                                                     → ByteTrack → Zone → FaceRec (async)
+                                                     └─▶ Redis Streams ─┬─▶ API ──WS──▶ canvas overlay
+                                                                        └─▶ Event consumer → snapshot + DB + notify
+FastAPI: Supabase JWT auth · REST · metrics (Prometheus) · health
+```
+
+Phase 0–1 sửa trên kiến trúc hiện tại (WS JPEG + MJPEG) để có số liệu trước/sau. Phase 2 chuyển sang kiến trúc đích, khi đó MJPEG chỉ còn là fallback.
+
+## Danh sách task
+
+| ID | Task | Đóng các lỗi | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| **Phase 0 — Nền móng & bảo mật** |||||
+| P0-1 | Secrets & vệ sinh repo (.gitignore, gỡ khỏi git index, hướng dẫn rotate + purge history) | SEC-1, OPS-1 | — | DONE |
+| P0-2 | Dependencies, cấu hình typed, logging, đường dẫn đa nền tảng, Docker | OPS-2, OPS-3 (một phần), OPS-5 | P0-1 | TODO |
+| P0-3 | An toàn đường dẫn file cho mọi endpoint lưu trữ | SEC-2, BUG-11 | P0-2 | TODO |
+| P0-4 | Xác thực: Supabase JWT cho user, device token cho camera, token stream gắn camera | SEC-3, SEC-4, SEC-5, SEC-6, SEC-8 | P0-3 | TODO |
+| P0-5 | Chuyển thao tác admin sang Supabase Edge Function | SEC-7 | P0-4 | TODO |
+| P0-6 | Đo baseline: `/metrics` Prometheus + script giả lập N camera + ghi BENCHMARKS | OPS-3 (một phần) | P0-2 | TODO |
+| **Phase 1 — Sửa pipeline hiện tại** |||||
+| P1-1 | Frame broadcast hub: mỗi frame encode 1 lần, viewer async chờ frame mới | PERF-1 | P0-6 | TODO |
+| P1-2 | Ingest không chặn event loop + vòng đời recorder (idle timeout, lifespan shutdown) | PERF-2, BUG-2, BUG-12 | P1-1 | TODO |
+| P1-3 | Tracking: chuyển sang ByteTrack, sửa logic frame skip | BUG-3, PERF-6 | P0-6 | TODO |
+| P1-4 | Face recognition: model dùng chung, gallery ma trận, worker async, voting | PERF-3, PERF-4 | P1-3 | TODO |
+| P1-5 | Inference engine dùng chung, batch nhiều camera | PERF-5 | P1-4 | TODO |
+| P1-6 | Ghi video đúng timestamp, ghi frame gốc, metadata đoạn video vào DB | BUG-1, BUG-8 | P1-2 | TODO |
+| P1-7 | Events & notification: bảng events, snapshot không trùng, retry, dedupe, reload tài khoản | BUG-4, BUG-5, BUG-6, BUG-7, BUG-9 | P1-2 | TODO |
+| **Phase 2 — Kiến trúc media & message queue** |||||
+| P2-1 | MediaMTX + camera đẩy H.264 (RTSP), ghi hình bằng MediaMTX | PERF-7 | P1-6 | TODO |
+| P2-2 | AI Worker tách process: đọc RTSP, publish detections lên Redis Streams | — | P2-1, P1-5 | TODO |
+| P2-3 | Event pipeline qua Redis Streams consumer group (at-least-once, idempotent) | — | P2-2, P1-7 | TODO |
+| P2-4 | Frontend: live bằng WebRTC (WHEP) + overlay bbox trên canvas qua WS | PERF-7 | P2-2 | TODO |
+| P2-5 | Playback từ bản ghi MediaMTX + timeline từ DB, thống nhất URL server | BUG-10 | P2-1 | TODO |
+| **Phase 3 — Tối ưu model** |||||
+| P3-1 | Benchmark & chọn runtime detector (ORT CPU/GPU, OpenVINO INT8, TensorRT FP16) | — | P1-5 | TODO |
+| P3-2 | Đánh giá & tinh chỉnh face recognition (threshold, quality filter, eval set) | — | P1-4 | TODO |
+| **Phase 4 — Production readiness** |||||
+| P4-1 | pytest + CI GitHub Actions (ruff, pytest, npm lint/build) | OPS-4 | P0-2 | TODO |
+| P4-2 | Observability: Grafana dashboard, structured logs, healthcheck | OPS-3 | P0-6 | TODO |
+| P4-3 | Load test cuối & báo cáo trước/sau | — | P2-4 | TODO |
+| P4-4 | README showcase + ARCHITECTURE.md + ADR (trade-off) cho phỏng vấn | — | P4-3 | TODO |
+| **Phase 5 — Điểm cộng (tuỳ chọn)** |||||
+| P5-1 | Tìm kiếm sự kiện bằng ngôn ngữ tự nhiên (Claude API trên bảng events + snapshot) | — | P2-3 | TODO |
+
+P4-1 có thể làm xen kẽ bất cứ lúc nào sau P0-2. Các task sau đó viết test cho phần mình chạm vào.
+
+## Nguyên tắc chung
+
+- Mỗi task giữ hệ thống chạy được end-to-end (server + client giả lập + website). Không để nhánh hỏng giữa chừng.
+- Task hiệu năng phải đo trước và sau bằng script của P0-6, rồi ghi vào `docs/BENCHMARKS.md`.
+- Ưu tiên đổi nhỏ, dễ review. Khi task đổi hợp đồng API giữa website và server, sửa cả hai phía trong cùng task.
+- Commit chỉ khi người dùng yêu cầu. Mỗi task nên là một commit hoặc PR riêng, message có ID task.
+
+## Changelog
+
+<!-- Mỗi dòng: YYYY-MM-DD · <ID> · <tóm tắt thay đổi> · <số liệu nếu có> -->
+- 2026-10-26 · INIT · Tạo CLAUDE.md, REVIEW.md, PLAN.md, prompts và slash commands.
+- 2026-12-22 · P0-1 · Root `.gitignore`, `CameraServer/.env.example`, `docs/SECURITY_CHECKLIST.md`; untracked `.env`, 31 `__pycache__`, `Clients/.vs`, `CameraServer/storage` (recordings, snapshots, known faces + embeddings) and `Clients/storage` videos (436 files, kept on disk); test_notifications reads recipients from env; model weights kept in git (option b). Rotate + history purge left to user · pack still 1.73 GiB until purge

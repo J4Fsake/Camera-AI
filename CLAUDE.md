@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+The user writes in Vietnamese — reply in Vietnamese. Code, identifiers and commit messages stay in English.
+
+## Improvement workflow (read first)
+
+This repo is being refactored in planned, one-task-per-session steps:
+
+- `docs/REVIEW.md` — audit of the current code; every known defect has an ID (`SEC-x`, `BUG-x`, `PERF-x`, `OPS-x`).
+- `docs/PLAN.md` — phased task list (`P0-1`, `P1-3`, …) with status, dependencies and the REVIEW IDs each task closes.
+- `docs/prompts/<TASK-ID>.md` — the self-contained brief for that task.
+- Slash commands: `/next-task` picks the first unblocked `TODO` task in PLAN.md; `/task <ID>` runs a specific one.
+
+At the end of every task session: tick the task in `docs/PLAN.md`, add a line to its Changelog (date, task, what changed, measured numbers if any), and mark the REVIEW IDs it fixed as `FIXED (<task-id>)`. Don't start a second task in the same session unless asked.
+
+`CameraServer/.env` holds live credentials. It is git-ignored since P0-1, but old values remain in git history until the user completes `docs/SECURITY_CHECKLIST.md` (rotate, then purge). Do not print, cat, or copy its values; read key names only (`cut -d= -f1`). New keys go into `CameraServer/.env.example` too. Runtime data under `CameraServer/storage/` and `Clients/storage/` is ignored; only `.gitkeep` files are tracked.
+
+## Repository layout
+
+Four independent parts, no shared build:
+
+- `CameraServer/` — FastAPI + OpenCV + AI pipeline (Python). The core of the system.
+- `Clients/` — camera simulators that push JPEG frames over WebSocket (webcam or video file).
+- `Website/pi-cam-dash/` — React/Vite/TypeScript dashboard generated with Lovable, shadcn/ui, talks to Supabase and to CameraServer.
+- `ssd-pytorch/` — standalone training project for an SSD-MobileNetV2 person detector. Not used at runtime (the server uses YOLO); `CameraServer/app/models/MobileNet_SSD` + `ai/detectors/mobilenet_detector.py` are an unused alternative detector.
+
+## Commands
+
+There is no `requirements.txt`, Dockerfile, or pytest suite yet (planned in P0-2 / P4-2). Python deps in use: `fastapi uvicorn python-multipart websockets opencv-python numpy ultralytics onnxruntime deep-sort-realtime uniface shapely supabase python-dotenv yagmail twilio requests`.
+
+```bash
+# First time only: create the local env file from the template, then fill in real values (.env is git-ignored)
+cd CameraServer && cp .env.example .env
+
+# Server — MUST run from CameraServer/: model path "app\models\Yolo\best.onnx" and .env are resolved relative to cwd
+cd CameraServer && uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+# Camera simulators (camera UUIDs and ws://127.0.0.1:8000 are hardcoded at the top of each file)
+python Clients/camera1.py          # webcam index 1
+python Clients/camera2.py          # webcam index 0
+python Clients/camera1_video.py    # loops a video file; VIDEO_PATH is relative to cwd
+
+# "Tests" are manual scripts (cv2.imshow etc.), not pytest; run one from CameraServer/
+cd CameraServer && python unit_test/test_Yolo.py
+
+# Website (dev server on :8080)
+cd Website/pi-cam-dash && npm install && npm run dev
+npm run lint
+npm run build
+
+# Detector training (see ssd-pytorch/README.md)
+cd ssd-pytorch && python train.py --pretrained_weights pretrained_weights.pth
+python inference.py --model checkpoints/best_model.pth --image <img> --output out.jpg
+```
+
+Dev machine is Windows; several paths in code use backslashes and will break on Linux.
+
+## Architecture (CameraServer)
+
+**Wiring.** `app/main.py` builds singletons at import time (`FaceEmbeddingService`, `FaceRecognitionService`, `RestrictedZoneService`, `CameraManager`) and puts them plus the stream-token dicts on `app.state`. Routes reach everything through `request.app.state` — there is no DI.
+
+**Per-camera pipeline.** `CameraManager.get_or_create(camera_id)` lazily creates one `StreamRecorder` (`services/streamming_service.py`) per camera, on first WS connect *or* on any REST call mentioning that camera. Each recorder loads its own YOLO, DeepSORT, RetinaFace and ArcFace models, queries Supabase (owner, notification accounts, feature flags), and starts two daemon threads; `NotificationService` adds a third. Recorders are never removed.
+
+Frame flow:
+1. `/ws_camera/{camera_id}` (`api/ws_routes.py`) receives binary JPEG, decodes on the event loop, `push_frame` into `in_queue(maxsize=2)` (drop-oldest). Text message `{"type":"hello"}` sets `camera_info`.
+2. `_worker_loop`: if person detection is off → draw FPS, record, publish. Otherwise YOLO every `frame_skip`=5 frames → DeepSORT every frame → zones → `IntrusionManager` (point-in-polygon with `hold_seconds` dwell, reports once per track) → face recognition per track (cached in `track_identities`, retried for Unknown every 2 s) → draw boxes → record → `last_drawn_frame`.
+3. `_event_worker` drains `event_queue`: saves snapshot via `FileLoader.save_image`, then `NotificationService.intrusion_warning` (per-key cooldown, own queue/thread, Gmail via yagmail + Telegram via HTTP).
+4. Viewers: `GET /video_stream?token=&camera_id=` re-encodes `last_drawn_frame` as MJPEG per viewer.
+
+Cross-thread state on the recorder (`person_detection_enabled`, `face_recognition_enabled`, `*_update_requested`, `recognizer`, `polygons`) is guarded by `state_lock`; route handlers flip flags and the worker applies them on its next frame.
+
+**Supabase is the control plane, local disk is the data plane.** Supabase tables (schema in `Website/pi-cam-dash/supabase/migrations/`, plus `cameras.person_detection_enabled/face_recognition_enabled` which exist only in `src/integrations/supabase/types.ts`): `cameras` (owner, `stream_url`, `password` hash, flags, `is_online`), `restricted_zones` (`polygon_points` normalized 0–1, scaled to frame size at runtime), `notification_accounts` (`type` gmail|telegram|sms, `value`), `profiles`, `user_roles`, `messages`. All tables have RLS by `auth.uid()`. Repositories in `app/database/repositories/` are thin static wrappers over the supabase-py client.
+
+Disk layout under the paths configured in `.env` (`CameraServer/storage/` in dev):
+- `recordings/<camera_id>/<YYYY-MM-DD>/record_HHMMSS.mp4` + `meta.json` (`[{start,end,file}]`, entries with `end=null` are hidden by the API)
+- `saved_images/<camera_id>/<YYYY-MM-DD>/HHMMSS.jpg` (intrusion snapshots)
+- `known_faces/<camera_id>/<person>/*.jpg` → `known_face_embeddings/<camera_id>/<person>/*.npy` (ArcFace, L2-normalized; built by `FaceEmbeddingService.embedding` on upload/delete, then pushed into the running recorder via `FaceRecognitionService` cache + `recorder.update_embeddings()`)
+
+**Website ↔ server contract.** `cameras.stream_url` stores the server *base URL*; pages call server endpoints directly from the browser (`${stream_url}/video_days`, `/update_zone`, `/cameras/{id}/features/...`, etc.). VideoPlayback strips `/stream...` from it, other pages don't — keep URL handling consistent when touching it. Live view flow (`CameraView.tsx`): browser generates a random password, writes its SHA-256 into `cameras.password`, POSTs the plaintext to `/auth_video`, gets a one-off token, then uses `/video_stream?token=…&camera_id=…` as an `<img src>`; `/close_stream` on leave. Feature toggles call the server endpoint and also persist to Supabase on save; the server only reads the DB flags when a recorder is created.
+
+`src/integrations/supabase/client.ts` and `types.ts` are generated by Lovable/Supabase; `src/components/ui/` is shadcn — regenerate rather than hand-edit.
+
+## Known problems
+
+Many endpoints are unauthenticated and some are path-traversal vulnerable; MJPEG streaming busy-loops on the event loop; recordings get the wrong playback speed and the last segment is corrupted on disconnect; Profile calls a nonexistent `/update_noti_accounts`. Full list with file:line references is in `docs/REVIEW.md` — check it before "fixing" something that a later plan task already redesigns.
