@@ -1,0 +1,47 @@
+# ---- Secrets ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# ---- Node ----
+node_modules/
+dist/
+
+# ---- Editors / OS ----
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- Claude Code (personal settings only; commands/ are shared) ----
+.claude/settings.local.json
+
+# ---- Runtime data (recordings, snapshots, faces, embeddings) ----
+CameraServer/storage/*
+!CameraServer/storage/.gitkeep
+!CameraServer/storage/*/
+CameraServer/storage/*/*
+!CameraServer/storage/*/.gitkeep
+Clients/storage/
+
+# ---- Large media / archives ----
+*.mp4
+*.avi
+*.mkv
+*.zip
+
+# ---- Training data / checkpoints ----
+ssd-pytorch/dataset/
+ssd-pytorch/checkpoints/checkpoint_epoch_*
