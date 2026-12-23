@@ -253,6 +253,9 @@ def main():
     ap.add_argument("--cameras", type=int)
     ap.add_argument("--viewers", type=int, help="WebRTC viewers per camera (headless Edge, one context each)")
     ap.add_argument("--ai", choices=["on", "off"])
+    ap.add_argument("--light-viewers", type=int, default=0,
+                    help="extra browser-less WebRTC viewers of camera 1 (whep_viewers.py, aiortc): load without "
+                         "the CPU cost of one headless Edge each (S6)")
     ap.add_argument("--label", default=None, help="name used in the output file / table (default: scenario)")
     ap.add_argument("--video", default=os.environ.get("BENCH_VIDEO"), help="source video (or $BENCH_VIDEO)")
     ap.add_argument("--start-sec", type=float, default=50.0)
@@ -334,7 +337,17 @@ def main():
             raise SystemExit("cameras never flowed through the worker")
         time.sleep(args.warmup)
 
-        viewer_out = []
+        light_out = tmp / "light.json"
+        if args.light_viewers:
+            light = subprocess.Popen(
+                [py, str(HERE / "whep_viewers.py"), "--m", str(args.light_viewers), "--camera-id", cams[0],
+                 "--server", "http://127.0.0.1:8000", "--warmup", "12", "--latency-viewers", "1",
+                 "--duration", str(12 + 10 + 2 * n_view + args.duration + 25), "--stats", str(light_out)], cwd=HERE,
+                stdout=subprocess.DEVNULL)
+            procs.append(light)
+            sampler.tracked.append(light)
+            time.sleep(8)
+        viewer_out, node_procs = [], []
         if n_view:
             for i, cid in enumerate(cams):
                 out = tmp / f"viewers-{i}.json"
@@ -344,8 +357,9 @@ def main():
                      "--camera", cid, "--viewers", str(n_view), "--warmup", "10", "--duration", str(args.duration),
                      "--only", "webrtc", "--out", str(out)], cwd=HERE, stdout=subprocess.DEVNULL)
                 procs.append(p)
+                node_procs.append(p)
                 sampler.tracked.append(p)
-            for p in procs[1:]:
+            for p in node_procs:
                 p.wait(timeout=args.duration + 10 + 60 * n_view + 120)
             views = [json.loads(p.read_text()) for p in viewer_out if p.exists()]
             if len(views) != n_cam:
@@ -357,6 +371,8 @@ def main():
             t0 = time.time()
             time.sleep(args.duration)
             t1 = time.time()
+        if args.light_viewers:
+            light.wait(timeout=120)
         time.sleep(1.5)
         cams_proc.wait(timeout=cam_duration + 60)
         sampler.stop()
@@ -385,6 +401,12 @@ def main():
                                                         if v["overlay"]["frame_to_browser_ms"]["p50"] is not None),
                 "errors": sorted({e for v in views for e in v["errors"]})[:5],
             }
+        if args.light_viewers and light_out.exists():
+            lv = json.loads(light_out.read_text())
+            result["light_viewers"] = {
+                "n": lv["viewers"], "fps_mean": round(mean(lv["fps_per_viewer"]), 1),
+                "fps_min": min(lv["fps_per_viewer"]), "errors": lv["errors"][:3],
+                "decoded_latency_p50_ms": lv["latency_p50_ms"], "decoded_latency_p95_ms": lv["latency_p95_ms"]}
         if args.events_out:
             out_dir = Path(args.events_out)
             out_dir.mkdir(parents=True, exist_ok=True)

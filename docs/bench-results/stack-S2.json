@@ -1,0 +1,73 @@
+{
+  "window_s": 59.5,
+  "fps_per_cam": [
+    0.0
+  ],
+  "fps_mean": 0.0,
+  "fps_min": 0.0,
+  "fps_max": 0.0,
+  "fps_total": 0.0,
+  "rtsp_fps_mean": 0.0,
+  "source_replaced": 0,
+  "detect_calls": 0,
+  "detect_p50_ms": null,
+  "detect_p95_ms": null,
+  "detections_per_s_total": null,
+  "detections_per_s_per_cam": null,
+  "batch_mean": null,
+  "wait_p50_ms": null,
+  "wait_p95_ms": null,
+  "track_p50_ms": null,
+  "track_p95_ms": null,
+  "frame_to_xadd_p50_ms": null,
+  "frame_to_xadd_p95_ms": null,
+  "redis_detections": 0,
+  "redis_events": 0,
+  "event_delivery_p50_ms": null,
+  "event_delivery_p95_ms": null,
+  "cpu_pct": {
+    "p43-mediamtx-1": 10.4,
+    "p43-redis-1": 1.3,
+    "p43-api-1": 2.4,
+    "p43-worker-1": 2.3,
+    "p43-event-consumer-1": 2.2
+  },
+  "stack_cpu_pct": 19.0,
+  "rss_mb": {
+    "p43-mediamtx-1": 47.0,
+    "p43-redis-1": 8.0,
+    "p43-api-1": 137.0,
+    "p43-worker-1": 509.0,
+    "p43-event-consumer-1": 54.0
+  },
+  "stack_rss_mb": 755.0,
+  "sys_cpu_pct_of_machine": 15.0,
+  "own_host_cores_pct": 66.0,
+  "bg_other_cores_pct": 95.0,
+  "docker_samples": 30,
+  "label": "stack-S2",
+  "cameras": 1,
+  "viewers_per_cam": 5,
+  "ai": false,
+  "ingest_mbit_s_per_cam": 0.7,
+  "sim_late_frames": 0,
+  "idle_system_cpu_before_pct": 3.2,
+  "env": {
+    "BENCH_AI": "off"
+  },
+  "viewers": {
+    "n": 5,
+    "glass_p50_ms": 82,
+    "glass_p95_ms": 95,
+    "glass_p95_worst_ms": 95,
+    "fps_mean": 15,
+    "fps_min": 15,
+    "samples": 4500,
+    "transports": [
+      "webrtc"
+    ],
+    "overlay_msgs_per_s": 0,
+    "overlay_frame_to_browser_p50_ms": null,
+    "errors": []
+  }
+}
