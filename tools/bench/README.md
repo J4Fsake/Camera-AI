@@ -8,6 +8,7 @@ Results go into `docs/BENCHMARKS.md`.
 | `run_server_offline.py` | Starts the real server with Supabase and notification sending **stubbed** (no network, no `.env` values used). Auth stays on with bench credentials (see below). |
 | `sim_cameras.py` | N cameras pushing JPEG frames over `/ws_camera/{id}` at an exact fps, looping a video, with a burned-in send timestamp. `--mode rtsp` (P2-1): the same stamped frames encoded to H.264 by one ffmpeg per camera and published to MediaMTX. |
 | `sim_viewers.py` | M MJPEG viewers of one camera: raw fps, unique fps, Mbit/s and end-to-end latency (from the burned-in timestamp). |
+| `face_eval.py` | Offline face-recognition evaluation on LFW (FAR/FRR, ROC, gallery strategies, quality filter, 2-of-3 voting); writes `docs/img/face_*.png`. See `docs/BENCHMARKS.md`, "Face recognition". |
 | `run_bench.py` | Runs scenario S1–S4 end to end and prints one markdown row for `docs/BENCHMARKS.md`. |
 
 ## Setup
