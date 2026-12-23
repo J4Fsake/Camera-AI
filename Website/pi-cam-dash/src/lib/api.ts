@@ -142,3 +142,31 @@ export async function getCameraStatus(camera: ServerCamera): Promise<CameraStatu
   const response = await apiFetch(camera, `/cameras/${encodeURIComponent(camera.id)}/status`);
   return (await response.json()) as CameraStatus;
 }
+
+/**
+ * Tell every server the user's cameras point to that their notification accounts changed (the server
+ * caches them per user for ~60 s). One call per distinct server; returns how many servers succeeded.
+ * Throws only if every server failed.
+ */
+export async function refreshNotificationAccounts(
+  cameras: Pick<ServerCamera, "stream_url">[]
+): Promise<number> {
+  const servers = new Map<string, Pick<ServerCamera, "stream_url">>();
+  for (const camera of cameras) {
+    try {
+      servers.set(serverBaseUrl(camera.stream_url), camera);
+    } catch {
+      // camera without a valid server URL: nothing to refresh
+    }
+  }
+  if (servers.size === 0) return 0;
+  const results = await Promise.allSettled(
+    [...servers.values()].map((camera) => apiPost(camera, "/notification-accounts/refresh"))
+  );
+  const ok = results.filter((r) => r.status === "fulfilled").length;
+  if (ok === 0) {
+    const first = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    throw first?.reason instanceof Error ? first.reason : new ApiError(0, "Không gọi được server");
+  }
+  return ok;
+}

@@ -117,7 +117,9 @@ per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces b
 | `event_queue_depth` | gauge | camera |
 | `face_queue_depth` | gauge | — (one FaceWorker queue shared by all cameras) |
 | `face_dropped_total` | counter | camera (crop dropped because the FaceWorker queue was full) |
-| `notifications_total` | counter | channel (`gmail`, `telegram`, `queue`), status (`ok`, `error`, `dropped`) |
+| `events_total` | counter | status (`created`, `deduped` = same camera/zone/identity within `EVENT_COOLDOWN_SECONDS`, `db_error` = row not stored, alert still sent) (P1-7) |
+| `events_dropped_total` | counter | camera (event queue full, or still queued when the recorder stopped) (P1-7) |
+| `notifications_total` | counter | channel (`gmail`, `telegram`, `sms`), status (`ok`, `error` = failed after all retries, `retry` = one failed attempt, `skipped` = sender not configured / channel unsupported); one per recipient since P1-7 |
 
 Set `METRICS_TOKEN` in `CameraServer/.env` to require `Authorization: Bearer <token>` (empty = open;
 P0-4 may replace this with network-level restriction). Prometheus scrape config:

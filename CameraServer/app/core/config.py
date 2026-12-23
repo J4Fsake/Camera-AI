@@ -149,6 +149,52 @@ class Settings(BaseSettings):
     # which competes with YOLO running at the same time).
     face_ort_threads: int = Field(default=2, ge=0, le=64, validation_alias=AliasChoices("FACE_ORT_THREADS"))
 
+    # ---- Intrusion events ----
+    # Point of the person box tested against the zone polygons: "foot" (bottom centre, for zones drawn
+    # on the floor) or "center" (box centre, the pre-P1-7 behaviour).
+    intrusion_anchor: Literal["foot", "center"] = Field(
+        default="foot",
+        validation_alias=AliasChoices("INTRUSION_ANCHOR"),
+    )
+    # A person must stay this long inside a zone before an event is raised.
+    intrusion_hold_seconds: float = Field(
+        default=2.0, ge=0, le=600,
+        validation_alias=AliasChoices("INTRUSION_HOLD_SECONDS"),
+    )
+    # Same (camera, zone, identity or "unknown") raises at most one event per cooldown, whatever the
+    # track ids (a person re-acquired under a new id is not reported again).
+    event_cooldown_seconds: float = Field(
+        default=30.0, ge=0, le=86400,
+        validation_alias=AliasChoices("EVENT_COOLDOWN_SECONDS"),
+    )
+
+    # ---- Notification delivery ----
+    # Attempts per channel and recipient (1 = no retry); waits grow exponentially from
+    # NOTIFY_RETRY_INITIAL_SECONDS up to NOTIFY_RETRY_MAX_WAIT_SECONDS between attempts.
+    notify_retry_attempts: int = Field(
+        default=6, ge=1, le=20,
+        validation_alias=AliasChoices("NOTIFY_RETRY_ATTEMPTS"),
+    )
+    notify_retry_initial_seconds: float = Field(
+        default=2.0, ge=0, le=600,
+        validation_alias=AliasChoices("NOTIFY_RETRY_INITIAL_SECONDS"),
+    )
+    notify_retry_max_wait_seconds: float = Field(
+        default=60.0, ge=0, le=3600,
+        validation_alias=AliasChoices("NOTIFY_RETRY_MAX_WAIT_SECONDS"),
+    )
+    # Timeout of each Telegram HTTP request and SMTP connection.
+    notify_timeout_seconds: float = Field(
+        default=15.0, gt=0, le=300,
+        validation_alias=AliasChoices("NOTIFY_TIMEOUT_SECONDS"),
+    )
+    # notification_accounts of a user are re-read from Supabase after this long; the website calls
+    # POST /notification-accounts/refresh after an edit to apply it at once.
+    notification_accounts_cache_ttl_seconds: float = Field(
+        default=60.0, ge=0, le=86400,
+        validation_alias=AliasChoices("NOTIFICATION_ACCOUNTS_CACHE_TTL_SECONDS"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,

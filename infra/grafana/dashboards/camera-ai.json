@@ -645,7 +645,7 @@
   },
   {
    "type": "timeseries",
-   "title": "Events by status (available after P2-3)",
+   "title": "Events per second by status",
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -682,6 +682,15 @@
      "expr": "sum by (status) (rate(events_total[5m]))",
      "legendFormat": "{{status}}",
      "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(events_dropped_total[5m]))",
+     "legendFormat": "dropped (queue full)",
+     "refId": "B"
     }
    ]
   },

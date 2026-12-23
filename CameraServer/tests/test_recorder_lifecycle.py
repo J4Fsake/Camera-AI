@@ -325,7 +325,6 @@ def stub_recorder_env(tmp_path, monkeypatch):
     monkeypatch.setattr(ss, "RECORDINGS_PATH", str(tmp_path))
     monkeypatch.setattr(ss.CameraRepository, "get_user_id", staticmethod(lambda cid: owners.get(cid)))
     monkeypatch.setattr(ss.CameraRepository, "get_state_of_camera", staticmethod(lambda cid: None))
-    monkeypatch.setattr(ss.NotificationAccountRepository, "get_by_user_id", staticmethod(lambda uid: []))
     return tmp_path, ss
 
 
@@ -394,8 +393,7 @@ def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env, m
         rec.detach_metrics()
     assert rec.out is None
     assert not any(t.is_alive() for t in rec._threads)
-    assert rec.notification_service._worker.is_alive() is False or _wait(
-        lambda: not rec.notification_service._worker.is_alive())
+    assert not rec.event_sink.thread.is_alive()
     _, meta = _meta(root)
     assert len(meta) == 2 and all(m["end"] is not None for m in meta)
     assert meta[0]["file"] != meta[1]["file"]             # same-second reconnect: no overwrite

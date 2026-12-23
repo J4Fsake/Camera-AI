@@ -1,105 +1,144 @@
-import time
+"""Deliver one alert to every notification account of a user, with bounded retries (BUG-7, OPS-7).
+
+``NotificationService.notify`` is blocking: it runs on the event sink's thread, never on the camera
+worker. Each (channel, recipient) is retried on its own with exponential backoff (tenacity), so a
+recipient that already got the message is not sent it again. Waits use ``stop_event.wait``: stopping
+the recorder interrupts the backoff and abandons the remaining attempts.
+
+The result is the event's ``notify_status``::
+
+    {"gmail": {"status": "sent", "sent": 2, "failed": 0, "attempts": 3, "error": null}, ...}
+
+``status``: ``sent`` (every recipient), ``partial``, ``failed`` (none; ``error`` = last error) or
+``skipped`` (server has no credentials for the channel, or the channel is not supported).
+"""
+
+import logging
 import threading
 from collections import defaultdict
-from queue import Full, Queue
+from typing import Callable, Dict, Optional
 
-from app.utils.notification import Notification
-from app.core.config import GMAIL, APP_PASSWORD, TELEGRAM_BOT_TOKEN
+from tenacity import (
+    Retrying,
+    retry_if_not_exception_type,
+    stop_after_attempt,
+    stop_when_event_set,
+    wait_exponential,
+)
+
+from app.core.config import settings
 from app.core.metrics import NOTIFICATIONS
+from app.utils.notification import (
+    GmailSender,
+    PermanentNotifyError,
+    SenderNotConfigured,
+    TelegramSender,
+    mask_recipient,
+)
+
+logger = logging.getLogger(__name__)
+
+SUPPORTED_CHANNELS = ("gmail", "telegram")
+
+
+class DeliveryAborted(PermanentNotifyError):
+    """The recorder is stopping."""
+
+
+def default_senders() -> Dict[str, object]:
+    timeout = settings.notify_timeout_seconds
+    return {
+        "gmail": GmailSender(settings.gmail_user, settings.gmail_app_password, timeout=timeout),
+        "telegram": TelegramSender(settings.telegram_bot_token, timeout=timeout),
+    }
 
 
 class NotificationService:
-    def __init__(self, notifcation_accounts, cooldown_seconds=10):
-        self.notificator = Notification(
-            gmail_user=GMAIL,
-            gmail_app_password=APP_PASSWORD,
-            telegram_token=TELEGRAM_BOT_TOKEN
-        )
-
-        self.gmail_list, self.sms_list, self.telegram_list = self._group_type_of_account(
-            notifcation_accounts
-        )
-
-        # Anti-spam
-        self.cooldown_seconds = cooldown_seconds
-        self._last_sent = {}
-
-        # Async queue
-        self._queue = Queue(maxsize=50)
-        self._worker = threading.Thread(target=self._worker_loop, daemon=True)
-        self._worker.start()
+    def __init__(self, senders: Optional[Dict[str, object]] = None, *,
+                 attempts: Optional[int] = None,
+                 initial_wait: Optional[float] = None,
+                 max_wait: Optional[float] = None,
+                 stop_event: Optional[threading.Event] = None,
+                 sleep: Optional[Callable[[float], object]] = None):
+        self.senders = senders if senders is not None else default_senders()
+        self.attempts = int(attempts if attempts is not None else settings.notify_retry_attempts)
+        self.initial_wait = float(initial_wait if initial_wait is not None else settings.notify_retry_initial_seconds)
+        self.max_wait = float(max_wait if max_wait is not None else settings.notify_retry_max_wait_seconds)
+        self._stop = stop_event or threading.Event()
+        self._sleep = sleep or self._stop.wait
 
     # --------------------------------------------------
-    def intrusion_warning(self, message, image_path, key="global"):
-        """Non-blocking push vào queue"""
-        now = time.time()
-
-        last = self._last_sent.get(key, 0)
-        if now - last < self.cooldown_seconds:
-            return
-
-        self._last_sent[key] = now
-
-        try:
-            self._queue.put_nowait((message, image_path))
-        except:
-            NOTIFICATIONS.labels("queue", "dropped").inc()
-
-    def stop(self):
-        """End the sender thread (recorder stopped). Messages still queued are dropped."""
-        while True:
-            try:
-                self._queue.put_nowait(None)
-                return
-            except Full:
-                try:
-                    self._queue.get_nowait()
-                except Exception:
-                    pass
-
-    # --------------------------------------------------
-    def _worker_loop(self):
-        while True:
-            try:
-                item = self._queue.get()
-            except:
-                continue
-            if item is None:
-                return
-            message, image_path = item
-
-            if self.gmail_list:
-                try:
-                    self.notificator.send_email_image(
-                        self.gmail_list,
-                        'INTRUSION WARNING',
-                        message,
-                        image_path
-                    )
-                    NOTIFICATIONS.labels("gmail", "ok").inc()
-                except:
-                    NOTIFICATIONS.labels("gmail", "error").inc()
-
-            if self.telegram_list:
-                try:
-                    self.notificator.send_telegram_image(
-                        self.telegram_list,
-                        image_path,
-                        message
-                    )
-                    NOTIFICATIONS.labels("telegram", "ok").inc()
-                except:
-                    NOTIFICATIONS.labels("telegram", "error").inc()
-
-    # --------------------------------------------------
-    def _group_type_of_account(self, list_accounts):
+    def notify(self, accounts: list, subject: str, body: str, image_path: Optional[str] = None) -> dict:
         grouped = defaultdict(list)
+        for account in accounts:
+            grouped[account["type"]].append(account["value"])
 
-        for item in list_accounts:
-            grouped[item["type"]].append(item["value"])
+        status = {}
+        for channel, recipients in grouped.items():
+            sender = self.senders.get(channel) if channel in SUPPORTED_CHANNELS else None
+            if sender is None or not getattr(sender, "configured", True):
+                reason = "channel not supported" if sender is None else "sender not configured on the server"
+                NOTIFICATIONS.labels(channel, "skipped").inc(len(recipients))
+                status[channel] = {"status": "skipped", "sent": 0, "failed": 0, "attempts": 0, "error": reason}
+                continue
 
-        return (
-            grouped.get("gmail", []),
-            grouped.get("sms", []),
-            grouped.get("telegram", [])
+            sent = failed = attempts = 0
+            last_error = None
+            for recipient in recipients:
+                ok, n, error = self._deliver(channel, sender, recipient, subject, body, image_path)
+                attempts += n
+                if ok:
+                    sent += 1
+                else:
+                    failed += 1
+                    last_error = error
+            status[channel] = {
+                "status": "sent" if failed == 0 else ("failed" if sent == 0 else "partial"),
+                "sent": sent, "failed": failed, "attempts": attempts, "error": last_error,
+            }
+        return status
+
+    def _deliver(self, channel, sender, recipient, subject, body, image_path):
+        """Returns ``(ok, attempts, last_error)``. Never raises."""
+        who = mask_recipient(recipient)
+        attempts = 0
+
+        def before_sleep(retry_state):
+            exc = retry_state.outcome.exception()
+            NOTIFICATIONS.labels(channel, "retry").inc()
+            logger.warning("%s to %s failed (attempt %d/%d), retrying in %.0f s: %s", channel, who,
+                           retry_state.attempt_number, self.attempts, retry_state.upcoming_sleep, exc)
+
+        retrying = Retrying(
+            stop=stop_after_attempt(self.attempts) | stop_when_event_set(self._stop),
+            wait=wait_exponential(multiplier=self.initial_wait, max=self.max_wait),
+            retry=retry_if_not_exception_type(PermanentNotifyError),
+            sleep=self._sleep,
+            before_sleep=before_sleep,
+            reraise=True,
         )
+        try:
+            for attempt in retrying:
+                with attempt:
+                    if self._stop.is_set():
+                        raise DeliveryAborted("aborted: recorder stopped")
+                    attempts += 1
+                    sender.send(recipient, subject, body, image_path)
+        except SenderNotConfigured as exc:
+            NOTIFICATIONS.labels(channel, "skipped").inc()
+            return False, attempts, str(exc)
+        except Exception as exc:
+            NOTIFICATIONS.labels(channel, "error").inc()
+            error = f"{exc}"[:300]
+            logger.error("%s to %s failed after %d attempt(s): %s", channel, who, attempts, error)
+            return False, attempts, error
+        NOTIFICATIONS.labels(channel, "ok").inc()
+        logger.info("%s alert sent to %s (attempt %d)", channel, who, attempts)
+        return True, attempts, None
+
+    def close(self):
+        for sender in self.senders.values():
+            try:
+                sender.close()
+            except Exception:
+                pass

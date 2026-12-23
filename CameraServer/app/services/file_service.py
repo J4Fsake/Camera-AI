@@ -2,6 +2,7 @@ import os
 import json
 import cv2
 from datetime import datetime
+from typing import Optional
 import tempfile
 import zipfile
 
@@ -50,20 +51,26 @@ class FileLoader:
         return cleaned
     
 
-    def save_image(frame, camera_id: str):
-        now = datetime.now()
-        day_folder = now.strftime("%Y-%m-%d")
-        time_name = now.strftime("%H%M%S")
+    @staticmethod
+    def save_snapshot(frame, camera_id: str, event_id: str, when: Optional[datetime] = None):
+        """Write an event snapshot as ``<camera_id>/<YYYY-MM-DD>/HHMMSS_mmm_<event_id8>.jpg`` under
+        SAVED_IMAGES_PATH and return ``(absolute_path, relative_path)``.
+
+        The millisecond + event-id suffix keeps two events of the same second apart (BUG-5); the
+        relative path (forward slashes) is what the ``events`` row stores. Raises OSError on failure.
+        """
+        when = when or datetime.now()
+        day_folder = when.strftime("%Y-%m-%d")
+        filename = f"{when.strftime('%H%M%S')}_{when.microsecond // 1000:03d}_{event_id.replace('-', '')[:8]}.jpg"
 
         cam_dir = os.path.join(SAVED_IMAGES_PATH, camera_id, day_folder)
         os.makedirs(cam_dir, exist_ok=True)
-
-        filename = f"{time_name}.jpg"
         path = os.path.join(cam_dir, filename)
 
-        cv2.imwrite(path, frame)
+        if not cv2.imwrite(path, frame):
+            raise OSError(f"cv2.imwrite failed for {camera_id}/{day_folder}/{filename}")
 
-        return path
+        return path, f"{camera_id}/{day_folder}/{filename}"
     
 
     @staticmethod

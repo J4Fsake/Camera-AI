@@ -52,8 +52,18 @@ MJPEG_BYTES_SENT = Counter("mjpeg_bytes_sent_total", "MJPEG bytes yielded to vie
 
 # ---- Events / notifications ----
 EVENT_QUEUE_DEPTH = Gauge("event_queue_depth", "Pending intrusion events", ["camera"])
+# status: created (accepted by the event sink), deduped (same camera/zone/identity within the cooldown),
+# db_error (row could not be written; the notification is still sent)
+EVENTS = Counter("events_total", "Intrusion events by outcome", ["status"])
+EVENTS_DROPPED = Counter(
+    "events_dropped_total", "Intrusion events lost because the event queue was full (or the recorder stopped)",
+    ["camera"],
+)
 NOTIFICATIONS = Counter(
-    "notifications_total", "Notification attempts (channel: gmail|telegram, status: ok|error|dropped)",
+    "notifications_total",
+    "Notification deliveries per recipient (channel: gmail|telegram|sms; status: ok = delivered, "
+    "error = failed after all retries, retry = one failed attempt that will be retried, "
+    "skipped = channel not configured / not supported)",
     ["channel", "status"],
 )
 
