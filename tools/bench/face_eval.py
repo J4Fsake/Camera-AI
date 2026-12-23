@@ -349,7 +349,7 @@ def plot_roc(results: dict, chosen: dict, out: Path) -> None:
     plt.close(fig)
 
 
-def plot_hist(results: dict, chosen: dict, out: Path) -> None:
+def plot_hist(results: dict, strategy: str, thresholds: dict, out: Path) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -358,25 +358,27 @@ def plot_hist(results: dict, chosen: dict, out: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
     bins = np.linspace(-0.1, 1.0, 56)
     for ax, variant in zip(axes, VARIANTS):
-        r = results[("max", variant, "none")]
+        r = results[(strategy, variant, "none")]
         ax.hist(r["imp_best"], bins=bins, density=True, alpha=0.6, color="#D55E00", label="impostor (not enrolled)")
         ax.hist(r["gen_best"], bins=bins, density=True, alpha=0.6, color="#0072B2", label="genuine (enrolled)")
-        t = chosen[("max", variant)]
-        ax.axvline(t, color="k", ls="--", lw=1.2)
-        ax.text(t + 0.01, ax.get_ylim()[1] * 0.9, f"FAR<=1 %: t={t:.2f}", fontsize=8)
-        ax.axvline(0.5, color="#777", ls=":", lw=1.2)
-        ax.text(0.51, ax.get_ylim()[1] * 0.75, "old default 0.50", fontsize=8, color="#555")
-        ax.set_xlabel("best cosine score (max strategy)")
+        top = ax.get_ylim()[1]
+        for (t, text, style) in ((thresholds[0.01], "FAR 1 %", "--"), (thresholds[0.001], "FAR 0.1 %", "-"),
+                                 (0.5, "old default", ":")):
+            ax.axvline(t, color="k", ls=style, lw=1.2)
+            left = style == "--"  # the 1 % label goes left of its line so it does not run into the 0.1 % line
+            ax.text(t - 0.008 if left else t + 0.008, top * (0.93 if style == "-" else 0.8 if left else 0.67),
+                    f"{text}: {t:.2f}", fontsize=8, ha="right" if left else "left")
+        ax.set_xlabel(f"best cosine score ({strategy} strategy)")
         ax.set_title(f"{variant} probes")
         ax.grid(alpha=0.3)
     axes[0].set_ylabel("density")
-    axes[0].legend(fontsize=9, loc="upper center")
+    axes[1].legend(fontsize=9, loc="center right")
     fig.tight_layout()
     fig.savefig(out, dpi=130)
     plt.close(fig)
 
 
-def plot_quality(sweeps: dict, out: Path) -> None:
+def plot_quality(sweeps: dict, strategy: str, out: Path) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -385,23 +387,25 @@ def plot_quality(sweeps: dict, out: Path) -> None:
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.9))
     titles = {"size": "min face size (px)", "sharp": "min sharpness (Laplacian var.)", "yaw": "max yaw ratio"}
     for ax, key in zip(axes, ("size", "sharp", "yaw")):
-        xs = [r["value"] for r in sweeps[key]]
-        ax.plot(xs, [r["tar_at_far"] for r in sweeps[key]], color="#0072B2", marker="o", ms=4)
-        ax.plot(xs, [r["tar_at_far_0.1pct"] for r in sweeps[key]], color="#009E73", marker="^", ms=4)
+        rows = [r for r in sweeps[key] if not (key == "yaw" and r["value"] > 2)]  # drop the "off" point
+        xs = [r["value"] for r in rows]
+        ax.plot(xs, [r["tar_at_far"] for r in rows], color="#0072B2", marker="o", ms=4)
+        ax.plot(xs, [r["tar_at_far_0.1pct"] for r in rows], color="#009E73", marker="^", ms=4)
         ax.set_xlabel(titles[key])
         ax.set_ylim(0, 1)
         ax.grid(alpha=0.3)
         ax2 = ax.twinx()
-        ax2.plot(xs, [r["rejected"] for r in sweeps[key]], color="#D55E00", marker="s", ms=4, ls="--",
+        ax2.plot(xs, [r["rejected"] for r in rows], color="#D55E00", marker="s", ms=4, ls="--",
                  label="probes rejected")
         ax2.set_ylim(0, 1)
         if key == "sharp":
             ax.set_xscale("symlog", linthresh=10)
+            ax.set_xlim(0, 900)
         if key == "yaw":
             ax.invert_xaxis()
     axes[0].set_ylabel("TAR at FAR 1 % (blue), 0.1 % (green)")
     axes[2].twinx().set_ylabel("rejected share of probes (orange)")
-    fig.suptitle("Effect of each quality filter on degraded probes (max strategy)")
+    fig.suptitle(f"Effect of each quality filter on degraded probes ({strategy} strategy)")
     fig.tight_layout()
     fig.savefig(out, dpi=130)
     plt.close(fig)
@@ -456,74 +460,97 @@ def run_lfw(args) -> dict:
                   f"(FAR {row['FAR']:.4f}, rank-1 {row['rank1']:.3f}) | at 0.5: FAR {row['at_0.5']['FAR']:.4f} "
                   f"FRR {row['at_0.5']['FRR']:.3f}")
 
-    # ---- quality filter (degraded probes, max strategy)
-    
+    # ---- quality filter (degraded probes, --strategy)
+    strat = args.strategy
+
     def deg(key):
         return feats[f"degraded_{key}"]
 
-    none = results[("max", "degraded", "none")]
+    none = results[(strat, "degraded", "none")]
     base_tar, base_t = tar_at_far(none, args.far_target)
     base_strict, _ = tar_at_far(none, 0.001)
     sweeps: dict = {"size": [], "sharp": [], "yaw": []}
-    grids = {"size": [0, 16, 24, 32, 40, 48, 64, 80], "sharp": [0, 20, 50, 100, 200, 400, 800, 1600],
+    grids = {"size": [0, 16, 24, 32, 40, 48, 64, 80], "sharp": [0, 20, 50, 100, 200, 400, 800],
              "yaw": [9.0, 1.0, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2]}
     masks = {"size": lambda v: deg("size") >= v, "sharp": lambda v: deg("sharp") >= v, "yaw": lambda v: deg("yaw") <= v}
+
+    def rejected(r):
+        """Share of probes (mean of genuine and impostor) the quality filter removed."""
+        return max(0.0, 1 - float(np.mean([r["kept"]["genuine"] / max(1e-9, none["kept"]["genuine"]),
+                                           r["kept"]["impostor"] / max(1e-9, none["kept"]["impostor"])])))
+
     for key, grid in grids.items():
         for v in grid:
-            keep = masks[key](v)
-            r = evaluate(feats, trials, labels, "max", "degraded", keep)
+            r = evaluate(feats, trials, labels, strat, "degraded", masks[key](v))
             tar, t = tar_at_far(r, args.far_target)
-            tar_strict, _ = tar_at_far(r, 0.001)
-            rej = 1 - float(np.mean([r["kept"]["genuine"] / max(1e-9, none["kept"]["genuine"]),
-                                     r["kept"]["impostor"] / max(1e-9, none["kept"]["impostor"])]))
-            sweeps[key].append({"value": v, "tar_at_far": tar, "tar_at_far_0.1pct": tar_strict, "threshold": t,
-                                "rejected": max(0.0, rej),
-                                "FRR_at_chosen": 1 - tar})
+            sweeps[key].append({"value": v, "tar_at_far": tar, "tar_at_far_0.1pct": tar_at_far(r, 0.001)[0],
+                                "threshold": t, "rejected": rejected(r)})
     summary["quality_sweeps"] = sweeps
-    summary["quality_baseline"] = {"tar_at_far": base_tar, "tar_at_far_0.1pct": base_strict, "threshold": base_t}
-    # Combined filters: the server's current defaults and the tuned ones.
-    combos = {"current defaults (size>=16)": (16, 0, 9.0)}
-    for lbl, (a, b, c) in {"tuned": (args.tuned_size, args.tuned_sharp, args.tuned_yaw)}.items():
-        combos[f"{lbl} (size>={a}, sharp>={b}, yaw<={c})"] = (a, b, c)
+    summary["quality_baseline"] = {"tar_at_far": base_tar, "tar_at_far_0.1pct": base_strict, "threshold": base_t,
+                                   "strategy": strat}
+
+    # Combined filters. Operating points: the threshold for FAR <= 1 % and <= 0.1 % of the filtered probes.
+    combos = {
+        "no filter": (0, 0, 99.0),
+        "size>=16 (previous default)": (16, 0, 99.0),
+        f"size>={args.size:g} (chosen)": (args.size, 0, 99.0),
+        f"size>={args.size:g}, yaw<=0.5": (args.size, 0, 0.5),
+        f"size>={args.size:g}, sharp>=100, yaw<=0.5": (args.size, 100, 0.5),
+    }
     summary["quality_combined"] = {}
     for lbl, (a, b, c) in combos.items():
         keep = (deg("size") >= a) & (deg("sharp") >= b) & (deg("yaw") <= c)
-        r = evaluate(feats, trials, labels, "max", "degraded", keep)
-        tar, t = tar_at_far(r, args.far_target)
-        rej = 1 - r["kept"]["genuine"] / max(1e-9, none["kept"]["genuine"])
-        rej_imp = 1 - r["kept"]["impostor"] / max(1e-9, none["kept"]["impostor"])
-        results[("max", "degraded", lbl)] = r
-        summary["quality_combined"][lbl] = {"threshold": t, "TAR": tar, "FRR": 1 - tar, "TAR_at_far_0.1pct": tar_at_far(r, 0.001)[0],
-                                            "rejected_genuine": rej,
-                                            "rejected_impostor": rej_imp, **{"FAR": at_threshold(r, t)["FAR"]}}
-        print(f"[quality] {lbl}: t={t:.3f} TAR={tar:.3f} rejected genuine/impostor {rej:.1%}/{rej_imp:.1%}")
+        r = evaluate(feats, trials, labels, strat, "degraded", keep)
+        row = {"rejected_genuine": 1 - r["kept"]["genuine"] / max(1e-9, none["kept"]["genuine"]),
+               "rejected_impostor": 1 - r["kept"]["impostor"] / max(1e-9, none["kept"]["impostor"])}
+        for tag, target in (("far_1pct", 0.01), ("far_0.1pct", 0.001)):
+            t = threshold_for_far(r, target)
+            at = at_threshold(r, t)
+            row[tag] = {"threshold": t, "FAR": at["FAR"], "FRR": at["FRR"]}
+        results[(strat, "degraded", lbl)] = r
+        summary["quality_combined"][lbl] = row
+        print(f"[quality] {lbl}: 1%: t={row['far_1pct']['threshold']:.3f} FRR={row['far_1pct']['FRR']:.3f} | "
+              f"0.1%: t={row['far_0.1pct']['threshold']:.3f} FRR={row['far_0.1pct']['FRR']:.3f} | "
+              f"rejected {row['rejected_genuine']:.1%}/{row['rejected_impostor']:.1%}")
 
-    # ---- voting at track level
+    # ---- recommended operating point (chosen filter, FAR target of --far-target applied to BOTH variants)
+    chosen_keep = deg("size") >= args.size
+    rec_t = {}
+    for target in (0.01, 0.001):
+        t_clean = threshold_for_far(results[(strat, "clean", "none")], target)
+        t_deg = threshold_for_far(results[(strat, "degraded", f"size>={args.size:g} (chosen)")], target)
+        rec_t[target] = max(t_clean, t_deg)
+    summary["recommended"] = {"strategy": strat, "min_face_px": args.size}
+    for target, t in rec_t.items():
+        tag = f"far_{target * 100:g}pct"
+        summary["recommended"][tag] = {
+            "threshold": t,
+            "clean": at_threshold(results[(strat, "clean", "none")], t),
+            "degraded_filtered": at_threshold(results[(strat, "degraded", f"size>={args.size:g} (chosen)")], t),
+            "degraded_unfiltered": at_threshold(results[(strat, "degraded", "none")], t),
+        }
+        print(f"[recommended {tag}] t={t:.3f} " + " ".join(
+            f"{k}: FAR {v['FAR']:.4f} FRR {v['FRR']:.3f}" for k, v in summary["recommended"][tag].items()
+            if isinstance(v, dict)))
+
+    # ---- voting at track level (2 of 3, IdentityPolicy)
     summary["voting"] = {}
-    for variant in VARIANTS:
-        for s in ("max",):
-            tr = vote_tracks(feats, trials, labels, s, variant, None, args.seed)
-            t_frame = chosen[(s, variant)]
-            i = int(np.argmin(np.abs(THRESHOLDS - t_frame)))
-            ok_idx = np.flatnonzero(tr["far"] <= args.far_target)
-            t_track = float(THRESHOLDS[ok_idx[0]]) if len(ok_idx) else None
-            entry = {"tracks_genuine": tr["n_genuine"], "tracks_impostor": tr["n_impostor"],
-                     "t_frame_level": t_frame, "track_FAR_at_t_frame": float(tr["far"][i]),
-                     "track_FRR_at_t_frame": float(tr["frr"][i]), "t_track_FAR_1pct": t_track}
-            if t_track is not None:
-                j = int(np.argmin(np.abs(THRESHOLDS - t_track)))
-                entry["track_FRR_at_t_track"] = float(tr["frr"][j])
-            k = int(np.argmin(np.abs(THRESHOLDS - 0.5)))
-            entry["track_FAR_at_0.5"], entry["track_FRR_at_0.5"] = float(tr["far"][k]), float(tr["frr"][k])
-            summary["voting"][f"{s}/{variant}"] = entry
-            print(f"[voting {variant}] {entry}")
+    for variant, keep in (("clean", None), ("degraded", None), ("degraded", chosen_keep)):
+        tr = vote_tracks(feats, trials, labels, strat, variant, keep, args.seed)
+        label = variant + ("+size filter" if keep is not None else "")
+        entry = {"tracks_genuine": tr["n_genuine"], "tracks_impostor": tr["n_impostor"]}
+        for tag, t in (("t_far_1pct", rec_t[0.01]), ("t_far_0.1pct", rec_t[0.001]), ("t_0.5", 0.5)):
+            i = int(np.argmin(np.abs(THRESHOLDS - t)))
+            entry[tag] = {"threshold": t, "track_FAR": float(tr["far"][i]), "track_FRR": float(tr["frr"][i])}
+        summary["voting"][label] = entry
+        print(f"[voting {label}] {entry}")
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if not args.skip_plots:
         plot_roc(results, chosen, out_dir / "face_roc.png")
-        plot_hist(results, chosen, out_dir / "face_score_hist.png")
-        plot_quality(sweeps, out_dir / "face_quality.png")
+        plot_hist(results, strat, rec_t, out_dir / "face_score_hist.png")
+        plot_quality(sweeps, strat, out_dir / "face_quality.png")
         print(f"plots written to {out_dir}")
     summary["feature_distribution"] = {
         v: {k: [float(x) for x in np.percentile(feats[f"{v}_{k}"][feats[f"{v}_ok"]], [5, 25, 50, 75, 95])]
@@ -605,16 +632,15 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4, help="extraction threads")
     ap.add_argument("--max-images", type=int, default=0, help="subsample LFW (smoke test)")
     ap.add_argument("--skip-plots", action="store_true")
-    ap.add_argument("--tuned-size", type=float, default=32)
-    ap.add_argument("--tuned-sharp", type=float, default=100)
-    ap.add_argument("--tuned-yaw", type=float, default=0.5)
+    ap.add_argument("--size", type=float, default=32, help="min face size (px) of the recommended quality filter")
+    ap.add_argument("--strategy", choices=STRATEGIES, default="mean", help="gallery strategy for quality/voting")
     ap.add_argument("--local-dir", default=None, help="folder of <person>/<photos>: aggregate sanity check only")
     ap.add_argument("--local-video", default=None, help="video whose frames (1/s) are matched against --local-dir")
     args = ap.parse_args()
 
     summary = run_lfw(args)
     if args.local_dir:
-        t = summary["strategies"]["max/clean"]["threshold"]
+        t = summary["recommended"]["far_0.1pct"]["threshold"]
         summary["local_sanity"] = run_local(args, t)
         print("[local sanity, aggregate only]", summary["local_sanity"])
     if args.results_json:

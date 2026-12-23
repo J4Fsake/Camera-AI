@@ -150,16 +150,17 @@ class Settings(BaseSettings):
     )
 
     # ---- Face recognition (async FaceWorker; thresholds get tuned in P3-2) ----
-    # Cosine similarity a gallery match needs to count as a vote for that person.
-    face_threshold: float = Field(default=0.5, ge=-1.0, le=1.0, validation_alias=AliasChoices("FACE_THRESHOLD"))
+    # Cosine similarity a gallery match needs to count as a vote for that person. 0.37 = FAR <= 0.1 % per frame on
+    # LFW with 30 people enrolled (0.28 would be 1 %); the old 0.5 rejected 3 % (clean) to 42 % (CCTV-like) of genuine faces.
+    face_threshold: float = Field(default=0.37, ge=-1.0, le=1.0, validation_alias=AliasChoices("FACE_THRESHOLD"))
     # Person boxes smaller than this (width or height, px) are neither recognized nor drawn.
     face_min_box_px: int = Field(default=40, ge=1, validation_alias=AliasChoices("FACE_MIN_BOX_PX"))
-    # Quality filter: detected faces smaller than this (px) or with a lower detector score are ignored.
-    face_min_face_px: int = Field(default=16, ge=0, validation_alias=AliasChoices("FACE_MIN_FACE_PX"))
+    # Quality filter (P3-2: 32 px raises TAR at FAR 0.1 % from 82 % to 97 % on degraded probes): detected faces smaller than this (px) or with a lower detector score are ignored.
+    face_min_face_px: int = Field(default=32, ge=0, validation_alias=AliasChoices("FACE_MIN_FACE_PX"))
     face_min_det_score: float = Field(default=0.5, ge=0.0, le=1.0, validation_alias=AliasChoices("FACE_MIN_DET_SCORE"))
     # How a person's several gallery photos are combined into one score: max | mean | top2 (P3-2).
     face_gallery_strategy: Literal["max", "mean", "top2"] = Field(
-        default="max", validation_alias=AliasChoices("FACE_GALLERY_STRATEGY")
+        default="mean", validation_alias=AliasChoices("FACE_GALLERY_STRATEGY")
     )
     # Blur / pose gates (P3-2, see docs/BENCHMARKS.md): variance of the Laplacian of the face box (0 = off) and
     # nose offset / eye distance (large = off). A rejected crop is a missing vote, not an "Unknown" one.
