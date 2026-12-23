@@ -82,7 +82,8 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-5 | opus/high | task/P1-5 | #14 | MERGED | wave 5. S4 RAM 734→491 MB, 4→1 YOLO loads. best.onnx fixed batch=1 → new PERF-10 |
 | P1-6 | opus/high | task/P1-6 | #15 | MERGED | wave 5. USER STEP: apply recordings migration. OPS-6 fixed too. New BUG-19 |
 | P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
-| P2-1 | opus/high | task/P2-1 | — | RUNNING | wave 6 |
+| P2-1 | opus/high | task/P2-1 | #16 | MERGED | wave 6. MediaMTX 1.23.0; ingest 3.23→0.70 Mbit/s. USER STEPS: MEDIAMTX_HOOK_SECRET, MEDIAMTX_INTERNAL_PASSWORD (PR #16) |
+| P2-2 | opus/high | task/P2-2 | — | RUNNING | wave 7 |
 | P3-1 | sonnet/high | task/P3-1 | — | RUNNING | wave 6; tries dynamic-batch ONNX for PERF-10 |
 | P3-2 | sonnet/high | task/P3-2 | — | RUNNING | wave 5; public dataset only, aggregates only |
 | P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2. CI live: later PRs must wait for checks |
