@@ -47,6 +47,7 @@ Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
 | PERF-5 | 🟠 | Mỗi camera tự load một bộ model riêng (YOLO, DeepSORT, RetinaFace, ArcFace), nên RAM tăng tuyến tính và không batch được giữa các camera. | `services/streamming_service.py:40-43` | OPEN |
 | PERF-6 | 🟡 | `frame_skip` tiết kiệm được YOLO nhưng embedder của DeepSORT vẫn chạy mỗi frame. | `ai/trackers/deepsort_tracker.py:13` | OPEN |
 | PERF-7 | 🟡 | Truyền video bằng JPEG từng frame qua WS (khoảng 1–1.5 MB/s mỗi camera ở 640x360), không có timestamp hay seq, client sleep cố định `1/30`. MJPEG cho viewer có độ trễ cao và không scale. | `Clients/*.py` · `api/stream_routes.py` | OPEN |
+| PERF-8 | 🟡 | Khi `person_detection_enabled` tắt, worker `time.sleep(1/fixed_fps)` sau mỗi frame rồi **vứt toàn bộ frame đang chờ** trong `in_queue`. Với camera 15 fps, pipeline chỉ ra ~14.1 fps và ~5% frame bị bỏ im lặng (đo ở P0-6, S0-S2; metric `camera_frames_dropped_total{stage="worker_drain"}`). Frame đã decode rồi mới bị vứt. | `services/streamming_service.py` `_worker_loop` (nhánh `not pd_enabled`) | OPEN |
 
 ## Vận hành / repo (OPS)
 
@@ -54,7 +55,8 @@ Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
 |---|---|---|---|
 | OPS-1 | 🟠 | Git pack nặng 1.7GB do commit mp4, npy, `.pth`, `.vs/`, `__pycache__`. Không có `.gitignore` ở root. | FIXED (P0-1) |
 | OPS-2 | 🟠 | Không có `requirements.txt`, Dockerfile, hay cấu hình typed. Đường dẫn model là kiểu Windows và tính theo cwd. | FIXED (P0-2) |
-| OPS-3 | 🟡 | Logging chỉ dùng `print` và `verbose`. Không có metrics hay healthcheck. | PARTIAL (P0-2: logging; metrics/healthcheck → P0-6) |
+| OPS-3 | 🟡 | Logging chỉ dùng `print` và `verbose`. Không có metrics hay healthcheck. | PARTIAL (P0-2: logging FIXED; metrics FIXED (P0-6); healthcheck → P4-2) |
 | OPS-4 | 🟡 | `unit_test/` là script chạy tay. Không có pytest, CI, hay load test. (pytest + CI done; load test thuộc P4-3; `ruff format` và rule set rộng hơn còn hoãn) | FIXED (P4-1) |
 | OPS-5 | ⚪ | Code chết: `mobilenet_detector`, `twilio`/SMS chưa nối vào đâu, `Website/package-lock.json` thừa. | FIXED (P0-2) |
 | OPS-6 | 🟠 | Ghi video dùng FourCC `avc1`, nhưng wheel `opencv-python` trên Linux không có encoder H.264: trong Docker `cv2.VideoWriter` không mở được (log `Could not open codec h264_v4l2m2m`), `write()` im lặng bỏ frame, nên **không có recording** khi chạy bằng `docker compose` (Windows dùng OpenH264 nên vẫn chạy). `mp4v` thì mở được. Phát hiện khi làm P0-2. Vị trí: `services/streamming_service.py` `_init_writer`. | OPEN |
+| OPS-7 | ⚪ | `NotificationService._worker_loop` bọc gửi mail/Telegram bằng `except: pass` (P0-6 chỉ đếm vào `notifications_total{status="error"}`, vẫn không log lý do), và `_last_sent` (cooldown theo `camera:track_id`) không bao giờ được dọn nên tăng vô hạn theo số track. | `services/notification_service.py` | OPEN |
