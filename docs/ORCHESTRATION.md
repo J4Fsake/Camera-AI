@@ -74,7 +74,9 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P0-3 | opus/medium | task/P0-3 | #4 | MERGED | wave 2; cleaned up. New BUG-13, BUG-14 |
 | P0-6 | sonnet/high | task/P0-6 | #5 | MERGED | wave 2; cleaned up. Baseline in BENCHMARKS.md. New PERF-8, OPS-7 |
 | P1-1 | opus/high | task/P1-1 | #9 | MERGED | wave 3; cleaned up. S2 CPU 102%→6% |
-| P1-2 | opus/high | task/P1-2 | — | RUNNING | wave 4 |
+| P1-2 | opus/high | task/P1-2 | #11 | MERGED | wave 4; cleaned up. BUG-15 fixed too. New BUG-17 |
+| P1-6 | opus/high | task/P1-6 | — | RUNNING | wave 5; recordings migration NOT applied (user step) |
+| P1-7 | opus/high | task/P1-7 | — | RUNNING | wave 5; events migration NOT applied (user step); also OPS-7, BUG-16 |
 | P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4; cleaned up. Merged before PR CI finished; main CI verified green afterwards |
 | P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3; cleaned up. S3 11.4→14.2 fps. New BUG-16 |
 | P1-4 | opus/high | task/P1-4 | — | RUNNING | wave 4 |
