@@ -20,6 +20,8 @@ import uuid
 
 import websockets
 
+import repo_env  # noqa: F401  (CAMERA_* keys from the repo-root .env, before the defaults below are read)
+
 AUTH_FAILED_STATUSES = {401, 403}
 
 

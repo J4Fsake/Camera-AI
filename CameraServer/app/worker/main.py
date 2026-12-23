@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from app.core.config import settings
+from app.core.config import env_file_note, settings
 from app.core.logging import setup_logging
 from app.core.metrics import EVENT_QUEUE_DEPTH
 
@@ -145,6 +145,7 @@ def main() -> int:
                             settings.metrics_token)
         http.start()
 
+    logger.info(env_file_note())
     logger.info("AI worker starting (MediaMTX API %s, RTSP %s, discovery every %.1f s, frame_skip %d)",
                 settings.mediamtx_api_url, settings.mediamtx_rtsp_url, interval, settings.worker_frame_skip)
     try:

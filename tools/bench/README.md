@@ -200,7 +200,7 @@ per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces b
 | `events_dropped_total` | counter | camera (event queue full, or still queued when the recorder stopped) (P1-7) |
 | `notifications_total` | counter | channel (`gmail`, `telegram`, `sms`), status (`ok`, `error` = failed after all retries, `retry` = one failed attempt, `skipped` = sender not configured / channel unsupported); one per recipient since P1-7 |
 
-Set `METRICS_TOKEN` in `CameraServer/.env` to require `Authorization: Bearer <token>` (empty = open;
+Set `METRICS_TOKEN` in the repo-root `.env` to require `Authorization: Bearer <token>` (empty = open;
 P0-4 may replace this with network-level restriction). Prometheus scrape config:
 
 ```yaml

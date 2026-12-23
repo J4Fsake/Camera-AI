@@ -10,10 +10,11 @@ sys.path.append(str(BASE_DIR))
 
 from app.utils.notification import GmailSender, TelegramSender
 from dotenv import load_dotenv
-from app.core.config import GMAIL, APP_PASSWORD, TELEGRAM_BOT_TOKEN
+from app.core.config import ENV_FILE, GMAIL, APP_PASSWORD, TELEGRAM_BOT_TOKEN
 
-# TEST_* keys are not server settings; load them from CameraServer/.env explicitly.
-load_dotenv(BASE_DIR / ".env")
+# TEST_* keys are not server settings; load them from the same .env file the server reads.
+if ENV_FILE is not None:
+    load_dotenv(ENV_FILE)
 
 # Recipients come from .env so personal addresses/chat ids are not committed.
 TEST_TELEGRAM_CHAT_ID = os.getenv("TEST_TELEGRAM_CHAT_ID")

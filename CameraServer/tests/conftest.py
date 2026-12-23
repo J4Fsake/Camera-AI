@@ -2,6 +2,8 @@
 
 import os
 
+# Never read a developer's real .env (it may set PIPELINE_MODE, REDIS_URL, …); before any app import.
+os.environ["CAMERA_AI_ENV_FILE"] = ""
 os.environ.setdefault("SUPABASE_URL", "http://localhost:54321")
 os.environ.setdefault("SUPABASE_KEY", "test-key")
 os.environ.setdefault("LOG_LEVEL", "WARNING")
