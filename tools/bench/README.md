@@ -12,6 +12,9 @@ Results go into `docs/BENCHMARKS.md`.
 | `run_bench.py` | Runs scenario S1–S4 end to end and prints one markdown row for `docs/BENCHMARKS.md`. |
 | `run_worker_offline.py` | P2-2: starts the AI worker (`python -m app.worker`) with the same stubs (`offline_stubs.py`); needs MediaMTX (auth hook served by the offline server) and Redis. |
 | `worker_bench.py` | P2-2: worker FPS / detect / frame → XADD latency from its `/metrics`, consumer-side age via `XREAD`, CPU/RSS of `--worker-pid`; `--zone-test N` times zone edits (`run_server_offline.py --zones-file F --redis-url …` + worker with the same `--zones-file`). |
+| `model_bench.py` | Detector runtimes (ORT, OpenVINO FP32/INT8, TFLite, Ultralytics) on ~500 real frames: latency p50/p95 at batch 1/4/8, throughput, accuracy proxy vs the status-quo model (P3-1, `docs/BENCHMARKS.md` "Detector runtime"). `--only ov-fp32,ort-dyn --rounds 1` for a quick run. |
+| `make_dynamic_onnx.py` | Makes `best_dynamic.onnx` (dynamic batch) from the fixed-batch `best.onnx`. |
+| `quantize_openvino.py` | NNCF INT8 quantisation of the ONNX model calibrated on real frames of a video; writes an OpenVINO IR. |
 
 ## Setup
 

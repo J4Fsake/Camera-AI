@@ -181,3 +181,78 @@ Sau voting 2-trên-3 (`IdentityPolicy`, 3 ảnh khác nhau của một người 
 ### Quyền riêng tư
 
 Ảnh và embedding khuôn mặt là dữ liệu sinh trắc, nhạy cảm. Repo này công khai: không commit ảnh mặt, tên người hay embedding (`storage/` bị git ignore); công cụ đánh giá chỉ tải dữ liệu công khai vào thư mục cache ngoài repo và chỉ in số tổng hợp cho dữ liệu cục bộ. Người dùng có quyền yêu cầu xoá: cần xoá cả ảnh trong `known_faces/<camera>/<người>/` lẫn `.npy` trong `known_face_embeddings/` và gallery đang chạy trong bộ nhớ. Hiện endpoint xoá ảnh để lại `.npy` cũ nên khuôn mặt đã xoá vẫn được nhận diện (**BUG-13**, chưa sửa); phải sửa BUG-13 trước khi cam kết "xoá theo yêu cầu". Cần thêm chính sách lưu trữ và sự đồng ý của người được enroll trước khi dùng thật.
+
+### P3-1 — Detector runtime (2026-12-23)
+
+Công cụ: `python tools/bench/model_bench.py --video Clients/storage/ronaldo_video_1.mp4 --frames 500 --bench-frames 64 --rounds 3` (model, 500 frame 640x360 trích đều từ 50 s đến 700 s của video mẫu, đo xen kẽ 3 vòng, mỗi vòng 64 frame cho từng (runtime, batch), latency p50/p95 gộp cả 3 vòng, throughput = median của 3 vòng; mỗi lần gọi gồm letterbox + inference + decode/NMS). Calibration INT8: 300 frame từ 700 s đến hết video (tách rời tập đánh giá).
+
+- **Tải nền**: lúc đo, các agent khác (face eval, build, trình duyệt) giữ hệ thống ở 50-65 % CPU, nên số tuyệt đối dao động (xem các lượt lặp lại); thứ hạng giữa các runtime ổn định qua 3 vòng (xem cột throughput trong JSON: ORT 14.4-18.1, OpenVINO FP32 21.8-27.3, INT8 24.7-33.9 fps).
+- **Độ chính xác là PROXY**: máy không có tập nhãn (dataset COCO của `ssd-pytorch` không có trên đĩa). Tham chiếu = `ultralytics-onnx` trên `best.onnx` (cái server chạy trước P3-1). P/R = precision/recall khớp IoU ≥ 0.5 với detection của tham chiếu ở ngưỡng confidence 0.15 (ngưỡng vận hành) và 0.4; AP50 = AP tại IoU 0.5 coi detection tham chiếu có conf ≥ 0.4 là "nhãn". Không phải mAP thật. 873 box tham chiếu trên 500 frame.
+- Cột "Batch = per-frame": % frame mà kết quả khi chạy batch lớn nhất trùng (±2 px) kết quả chạy từng frame.
+
+| Runtime / config | Input | Batch | Latency p50 / p95 per call (ms) | Per frame p50 (ms) | Throughput (fps, median of rounds) | P / R @0.15 (proxy) | P / R @0.4 | AP50 (proxy) | Batch = per-frame |
+|---|---|---|---|---|---|---|---|---|---|
+| ultralytics-onnx · best.onnx (batch 1) · status quo | 640 | 1 | 71.6 / 75.8 | 71.6 | 13.7 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| ultralytics-onnx · best_dynamic.onnx | - | - | N/A: AttributeError: 'AutoBackend' object has no attribute 'io' | | | | | | |
+| onnxruntime FP32 · best.onnx (batch 1) | 640 | 1 | 67.6 / 73.0 | 67.6 | 14.5 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| onnxruntime FP32 · best_dynamic.onnx | 640 | 1 | 65.9 / 72.2 | 65.9 | 15.1 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | 100 |
+|  |  | 4 | 275.5 / 308.0 | 68.9 | 14.4 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+|  |  | 8 | 551.3 / 605.8 | 68.9 | 14.7 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| onnxruntime FP32 · dynamic · 4 threads | 640 | 1 | 63.9 / 79.0 | 63.9 | 15.5 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | 100 |
+|  |  | 4 | 266.2 / 359.4 | 66.5 | 14.5 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+|  |  | 8 | 534.7 / 1488.7 | 66.8 | 14.9 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| onnxruntime FP32 · dynamic · 6 threads | 640 | 1 | 70.0 / 153.8 | 70.0 | 14.2 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | 100 |
+|  |  | 4 | 287.1 / 321.1 | 71.8 | 13.5 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+|  |  | 8 | 539.5 / 601.0 | 67.4 | 15.3 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| onnxruntime FP32 · dynamic · graph opt basic | 640 | 1 | 70.1 / 77.8 | 70.1 | 14.3 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| onnxruntime FP32 · dynamic · graph opt off | 640 | 1 | 69.8 / 77.4 | 69.8 | 14.2 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| OpenVINO FP32 · dynamic · LATENCY | 640 | 1 | 43.0 / 52.7 | 43.0 | 22.2 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | 100 |
+|  |  | 4 | 175.1 / 219.3 | 43.8 | 22.2 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+|  |  | 8 | 338.8 / 377.3 | 42.3 | 23.4 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| OpenVINO FP32 · dynamic · THROUGHPUT | 640 | 1 | 50.5 / 60.7 | 50.5 | 19.8 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | 100 |
+|  |  | 4 | 212.9 / 249.0 | 53.2 | 19.0 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+|  |  | 8 | 422.7 / 473.1 | 52.8 | 18.9 | 100.0 / 100.0 | 100.0 / 100.0 | 100.0 | - |
+| OpenVINO INT8 (NNCF, performance preset) · LATENCY | 640 | 1 | 30.9 / 46.1 | 30.9 | 32.2 | 94.3 / 97.7 | 93.2 / 96.7 | 98.1 | 100 |
+|  |  | 4 | 128.6 / 159.4 | 32.1 | 30.3 | 94.3 / 97.7 | 93.2 / 96.7 | 98.1 | - |
+|  |  | 8 | 276.1 / 334.5 | 34.5 | 28.4 | 94.3 / 97.7 | 93.2 / 96.7 | 98.1 | - |
+| OpenVINO INT8 (NNCF, DFL head kept FP32) · LATENCY | 640 | 1 | 30.8 / 45.6 | 30.8 | 32.4 | 94.8 / 97.7 | 93.4 / 96.7 | 98.0 | 100 |
+|  |  | 4 | 125.0 / 161.1 | 31.3 | 31.9 | 94.8 / 97.7 | 93.4 / 96.7 | 98.0 | - |
+|  |  | 8 | 273.7 / 335.6 | 34.2 | 29.1 | 94.8 / 97.7 | 93.4 / 96.7 | 98.0 | - |
+| OpenVINO INT8 (NNCF, mixed preset) · LATENCY | 640 | 1 | 30.8 / 46.5 | 30.8 | 32.3 | 93.8 / 98.2 | 94.4 / 97.3 | 99.0 | 100 |
+|  |  | 4 | 122.6 / 162.7 | 30.7 | 31.9 | 93.8 / 98.2 | 94.4 / 97.3 | 99.0 | - |
+|  |  | 8 | 278.5 / 337.1 | 34.8 | 29.0 | 93.8 / 98.2 | 94.4 / 97.3 | 99.0 | - |
+| TFLite FP32 · best_float32.tflite (XNNPACK) | 640 | 1 | 179.5 / 224.0 | 179.5 | 5.6 | 76.1 / 83.6 | 99.2 / 89.8 | 89.9 | - |
+| TFLite INT8 · best_int8.tflite (320x320 export) | 320 | 1 | 31.3 / 40.6 | 31.3 | 32.1 | 98.1 / 83.5 | 99.6 / 89.8 | 89.8 | - |
+
+| N/A | Lý do |
+|---|---|
+| ORT CUDA / TensorRT (FP16) | máy không có GPU NVIDIA / driver CUDA (`nvidia-smi` không tồn tại; ORT chỉ có `CPUExecutionProvider`). Khi có GPU: thêm backend trong `create_detector`, chạy lại `model_bench.py`. |
+| `ultralytics-onnx` + `best_dynamic.onnx` | Ultralytics 8.3.200 lỗi `AttributeError: 'AutoBackend' object has no attribute 'io'` với model batch động; dùng backend `onnxruntime`/`openvino` cho model động. |
+| TFLite FP32 / INT8 độ chính xác | file `.tflite` trong repo không phải cùng trọng số với `best.onnx` (OPS-10), nên P/R thấp ở FP32 không phải do lượng tử hoá; INT8 là bản 320x320. Chỉ có giá trị tham chiếu tốc độ. |
+| OpenVINO trên GPU/NPU | máy AMD, không có thiết bị Intel (`Core().available_devices == ["CPU"]`). |
+
+Đọc bảng:
+
+- **OpenVINO FP32 ×1.67 so với status quo** (43.0 vs 71.6 ms ở batch 1) với kết quả giống hệt FP32 của ORT (P/R 100/100, 100 % trùng giữa batch và từng frame); **INT8 ×2.3** (30.9 ms) với AP50 proxy 98.0-99.0, precision 94-95 % / recall 97.7-98.2 % và IoU trung bình 0.94-0.98 (biến thể "đầu DFL giữ FP32" có IoU cao nhất, 0.977, nên là bản được commit). Mất độ chính xác tập trung ở độ tin cậy/ranh giới box, không làm mất người.
+- **ORT trần chỉ nhanh hơn Ultralytics ~5 %**; số luồng (4/6/mặc định = 12) và mức tối ưu đồ thị (`all`/`basic`/`none`) nằm trong nhiễu đo (±5 %): ORT đã tối ưu sẵn graph của model này.
+- **Batch trên CPU không làm nhanh hơn**: thời gian mỗi frame giữ nguyên khi tăng batch 1 → 8 (ORT 66 → 69 ms, OpenVINO FP32 43 → 42 ms, INT8 31 → 34 ms); lợi ích chỉ thấy ở server (xem dưới), và dự kiến trên GPU. THROUGHPUT hint của OpenVINO chậm hơn LATENCY (50.5 vs 43.0 ms) vì chỉ có một luồng yêu cầu.
+- **TFLite** FP32 (XNNPACK, x86) 180 ms: chậm nhất; INT8 320x320 31 ms là bản cho thiết bị edge (ARM NEON), không cùng độ phân giải nên không so công bằng.
+- Thời gian nạp model: ORT ~0.1 s; OpenVINO FP32 6 s (compile 8 cỡ batch trong bench; server chỉ compile 1..`INFERENCE_BATCH_SIZE`); INT8 18 s (idem).
+
+**Trong server (`tools/bench/run_bench.py`, 60 s + warmup 10 s, face bật, gallery rỗng)**, backend `openvino` + `best_dynamic.onnx`, `INFERENCE_BATCH_SIZE=4`, so với P1-5 (`ultralytics-onnx` + `best.onnx`):
+
+| Kịch bản | Backend | Pipeline FPS / cam | Inference p50 / p95 (ms) | CPU % | RAM (MB) | Độ trễ end-to-end p50 / p95 | Ghi chú |
+|---|---|---|---|---|---|---|---|
+| S3 (1 cam) | P1-5: ultralytics-onnx (số P1-5, bảng trên) | 15.0 | 88.1 / 141.1 | 812 | 456 | 100 / 162 ms | 1/859 rơi |
+| S3 | **openvino FP32** (nền ~60 % CPU) | **15.0** | **43.8 / 70.6** | **198** | **287** | **54 / 64 ms** | batch 1 (1 camera), 0/859 rơi, face p50 nằm ngoài pipeline |
+| S4 (4 cam) | P1-5: ultralytics-onnx (số P1-5) | 6.2 (tổng 24.8) | 78.0 / 116.9 | 1037 | 492 | 352 / 449 ms | 2017/3436 rơi |
+| S4 | **openvino FP32, batch 4** (nền ~60 %) | **11.1 (tổng 44.3)** | 100.2 / 146.6 | 553 | 666 | 218 / 272 ms | batch trung bình 2.0; 895/3443 rơi |
+| S4 | openvino FP32, batch 1 (cùng lượt) | 8.9 (tổng 35.4) | 59.0 / 74.9 | 533 | 331 | 260 / 342 ms | 1411/3440 rơi; wait p50 156 ms |
+| S4 | ultralytics-onnx, batch 4 (lượt lại, nền ~25-95 %) | 5.1-5.7 (tổng 20.6-22.8) | 88.4-92.5 / 138.7-143.6 | 872-973 | 510 | 368-419 / 505-531 ms | 2262/3440 rơi |
+| S4 | openvino FP32, batch 4 (lượt lại, nền ~25-95 %) | 8.1 | 129.4 / 199.2 | 512 | 654 | 275 / 396 ms | 1582/3440 rơi |
+| S4 | openvino **INT8**, batch 4 (nền ~95 %, **máy bão hoà**) | 1.8 | 277.8 / 615.6 | 97 | 699 | 606 / 926 ms | không dùng được để so sánh: lượt này máy bị tranh chấp nặng (cả OpenVINO FP32 ở cùng lúc chỉ đạt 1.5) |
+| S3 | openvino INT8 (nền ~60 %) | 14.9 | 46.6 / 138.0 | 206 | 325 | 53 / 162 ms | nền nhiễu, p95 cao |
+
+- Kết luận ở server: cùng pipeline, OpenVINO cho **S3 CPU 812 → 198 %, RAM 456 → 287 MB** (OpenVINO dùng ít luồng hơn, không spin như ORT) và **S4 +30-80 % FPS mỗi camera** (6.2 → 8.1-11.1; lượt lặp lại dao động theo tải nền, ultralytics cùng lượt 5.1-5.7). Dưới tải nền rất cao (≥ 95 % CPU hệ thống), OpenVINO nhường nhiều CPU hơn ORT vì dùng ít luồng (S3: 13.0 vs 13.9 fps ở ~98 % tải nền), nên mặc định này tối ưu cho máy dành riêng cho server.
+- Batch 4 > batch 1 trong server (S4: 11.1 vs 8.9 fps/camera) dù micro-benchmark không thấy lợi: một lần gọi gom việc của nhiều camera, giảm chuyển ngữ cảnh giữa scheduler/worker/face; `INFERENCE_BATCH_SIZE=4` giữ nguyên.
+- Đo trên commit `89ed771` + thay đổi chưa commit của P3-1; mọi lượt chạy bằng bản server offline (`run_server_offline.py`), Supabase và thông báo bị stub.

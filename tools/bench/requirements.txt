@@ -12,3 +12,9 @@ pyjwt[crypto]==2.15.1
 # face_eval.py only (offline face-recognition evaluation; also needs the CameraServer requirements)
 scikit-learn==1.9.1
 matplotlib==3.11.2
+
+# ---- Detector runtime benchmark (P3-1, tools/bench/model_bench.py) ----
+# Needs the CameraServer requirements too (openvino, onnxruntime, ultralytics).
+nncf==3.5.0          # INT8 quantisation (quantize_openvino.py)
+onnx==1.24.0         # make_dynamic_onnx.py
+ai-edge-litert==2.5.0  # TFLite reference runtime (no wheel on some platforms: the bench then reports N/A)
