@@ -141,7 +141,7 @@ export const VideoPolygonEditor = ({
     }
 
     // Close polygon if first and last points don't match
-    let finalPoints = [...points];
+    const finalPoints = [...points];
     const firstPoint = finalPoints[0];
     const lastPoint = finalPoints[finalPoints.length - 1];
 

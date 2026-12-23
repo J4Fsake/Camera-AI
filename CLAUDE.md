@@ -28,7 +28,7 @@ Four independent parts, no shared build:
 
 ## Commands
 
-Python 3.11. Dependencies are pinned in `CameraServer/requirements.txt` (runtime) and `requirements-dev.txt` (adds pytest, ruff, httpx). There is no pytest suite yet (P4-1). `twilio` is optional (SMS is not wired up; imported lazily only if configured), so it is not in requirements.
+Python 3.11. Dependencies are pinned in `CameraServer/requirements.txt` (runtime) and `requirements-dev.txt` (adds pytest, ruff, httpx). `twilio` is optional (SMS is not wired up; imported lazily only if configured), so it is not in requirements.
 
 Configuration is `app/core/config.py` (pydantic-settings): `settings` reads env vars and `CameraServer/.env` (located via `BASE_DIR`, not cwd). Relative paths (storage, `YOLO_MODEL_PATH`) resolve against `CameraServer/`. `SUPABASE_URL`/`SUPABASE_KEY` are required — the app refuses to start without them. Legacy key names (`VITE_SUPABASE_*`, `gmail`, `app_password`) are still accepted. Old module constants (`RECORDINGS_PATH`, …) remain as `str` aliases; new code should use `settings`. Logging: `app/core/logging.py` configures the root logger once (from `app.main`); modules use `logging.getLogger(__name__)`, no `print`/`verbose`.
 
@@ -53,8 +53,11 @@ python Clients/camera1.py          # webcam index 1
 python Clients/camera2.py          # webcam index 0
 python Clients/camera1_video.py    # loops a video file; VIDEO_PATH is relative to cwd
 
-# "Tests" are manual scripts (cv2.imshow etc.), not pytest; paths are relative to the script, any cwd works
-python CameraServer/unit_test/test_Yolo.py
+# Automated tests (no models, no network; markers `models`/`integration` are skipped by default)
+cd CameraServer && pytest -m "not models and not integration" && ruff check .
+
+# Manual demo scripts (cv2.imshow, real models), not pytest; paths are relative to the script, any cwd works
+python CameraServer/scripts/manual/test_Yolo.py
 
 # Website (dev server on :8080)
 cd Website/pi-cam-dash && npm install && npm run dev
@@ -96,3 +99,7 @@ Disk layout under the paths configured in `.env` (`CameraServer/storage/` in dev
 ## Known problems
 
 Many endpoints are unauthenticated and some are path-traversal vulnerable; MJPEG streaming busy-loops on the event loop; recordings get the wrong playback speed and the last segment is corrupted on disconnect; Profile calls a nonexistent `/update_noti_accounts`. Full list with file:line references is in `docs/REVIEW.md` — check it before "fixing" something that a later plan task already redesigns.
+
+## CI
+
+`.github/workflows/ci.yml` runs on push/PR to `main`: job `server` (ruff check + pytest) and job `web` (npm ci, lint, build). `ruff format` is not enforced yet (deferred to avoid mass diffs); eslint `no-explicit-any` is a warning.

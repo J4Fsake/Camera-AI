@@ -3,7 +3,7 @@ import os
 import cv2
 from uniface.detection import RetinaFace
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 
 from app.utils.frame_drawer import FrameDrawer

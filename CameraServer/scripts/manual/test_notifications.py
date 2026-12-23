@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 # CameraServer/ — paths below do not depend on the current working directory.
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.append(str(BASE_DIR))
 
 
@@ -18,7 +18,7 @@ load_dotenv(BASE_DIR / ".env")
 # Recipients come from .env so personal addresses/chat ids are not committed.
 TEST_TELEGRAM_CHAT_ID = os.getenv("TEST_TELEGRAM_CHAT_ID")
 TEST_EMAIL = os.getenv("TEST_EMAIL")
-TEST_IMAGE = str(BASE_DIR / "unit_test" / "test_images" / "test.png")
+TEST_IMAGE = str(BASE_DIR / "scripts" / "manual" / "test_images" / "test.png")
 
 
 noti = Notification(

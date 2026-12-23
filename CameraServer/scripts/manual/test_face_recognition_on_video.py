@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 # CameraServer/ — paths below do not depend on the current working directory.
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.append(str(BASE_DIR))
 
 from uniface import RetinaFace, ArcFace
