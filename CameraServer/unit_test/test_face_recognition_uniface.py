@@ -1,6 +1,10 @@
 import cv2
 import numpy as np
+from pathlib import Path
 from uniface import RetinaFace, ArcFace, compute_similarity
+
+# CameraServer/ — paths below do not depend on the current working directory.
+BASE_DIR = Path(__file__).resolve().parents[1]
 
 # ===== Init models =====
 detector = RetinaFace()  # face detection
@@ -10,7 +14,7 @@ recognizer = ArcFace()   # face recognition
 # Giả sử bạn đã lưu embeddings của người quen trong dict:
 # { "person_name": numpy_embedding }
 known_faces = {
-    "Thang ": np.load(r"known_embeddings\Ha Huu Thang.npy")
+    "Thang ": np.load(BASE_DIR / "known_embeddings" / "Ha Huu Thang.npy")
 }
 
 # ===== Threshold để coi là match =====

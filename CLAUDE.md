@@ -24,26 +24,37 @@ Four independent parts, no shared build:
 - `CameraServer/` — FastAPI + OpenCV + AI pipeline (Python). The core of the system.
 - `Clients/` — camera simulators that push JPEG frames over WebSocket (webcam or video file).
 - `Website/pi-cam-dash/` — React/Vite/TypeScript dashboard generated with Lovable, shadcn/ui, talks to Supabase and to CameraServer.
-- `ssd-pytorch/` — standalone training project for an SSD-MobileNetV2 person detector. Not used at runtime (the server uses YOLO); `CameraServer/app/models/MobileNet_SSD` + `ai/detectors/mobilenet_detector.py` are an unused alternative detector.
+- `ssd-pytorch/` — standalone training project for an SSD-MobileNetV2 person detector. Not used at runtime (the server uses YOLO); `CameraServer/app/models/MobileNet_SSD` + `ai/detectors/mobilenet_detector.py` are an unused alternative detector (kept on purpose, not wired into the pipeline; its `.pth` is excluded from the Docker image).
 
 ## Commands
 
-There is no `requirements.txt`, Dockerfile, or pytest suite yet (planned in P0-2 / P4-2). Python deps in use: `fastapi uvicorn python-multipart websockets opencv-python numpy ultralytics onnxruntime deep-sort-realtime uniface shapely supabase python-dotenv yagmail twilio requests`.
+Python 3.11. Dependencies are pinned in `CameraServer/requirements.txt` (runtime) and `requirements-dev.txt` (adds pytest, ruff, httpx). There is no pytest suite yet (P4-1). `twilio` is optional (SMS is not wired up; imported lazily only if configured), so it is not in requirements.
+
+Configuration is `app/core/config.py` (pydantic-settings): `settings` reads env vars and `CameraServer/.env` (located via `BASE_DIR`, not cwd). Relative paths (storage, `YOLO_MODEL_PATH`) resolve against `CameraServer/`. `SUPABASE_URL`/`SUPABASE_KEY` are required — the app refuses to start without them. Legacy key names (`VITE_SUPABASE_*`, `gmail`, `app_password`) are still accepted. Old module constants (`RECORDINGS_PATH`, …) remain as `str` aliases; new code should use `settings`. Logging: `app/core/logging.py` configures the root logger once (from `app.main`); modules use `logging.getLogger(__name__)`, no `print`/`verbose`.
 
 ```bash
+# Shared dev venv (Python 3.11, created with uv; reuse it, don't create per-worktree venvs)
+uv venv --python 3.11 C:/Users/n21dc/.venvs/camera-ai          # first time only
+uv pip install --python C:/Users/n21dc/.venvs/camera-ai/Scripts/python.exe -r CameraServer/requirements-dev.txt
+source /c/Users/n21dc/.venvs/camera-ai/Scripts/activate          # Git Bash (PowerShell: C:\Users\n21dc\.venvs\camera-ai\Scripts\Activate.ps1)
+
 # First time only: create the local env file from the template, then fill in real values (.env is git-ignored)
 cd CameraServer && cp .env.example .env
 
-# Server — MUST run from CameraServer/: model path "app\models\Yolo\best.onnx" and .env are resolved relative to cwd
+# Server — works from any cwd
 cd CameraServer && uvicorn app.main:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --app-dir CameraServer --host 0.0.0.0 --port 8000     # from the repo root
+
+# Docker (CPU image; mounts CameraServer/storage, reads CameraServer/.env, container paths forced to /app/storage/...)
+docker compose up --build api
 
 # Camera simulators (camera UUIDs and ws://127.0.0.1:8000 are hardcoded at the top of each file)
 python Clients/camera1.py          # webcam index 1
 python Clients/camera2.py          # webcam index 0
 python Clients/camera1_video.py    # loops a video file; VIDEO_PATH is relative to cwd
 
-# "Tests" are manual scripts (cv2.imshow etc.), not pytest; run one from CameraServer/
-cd CameraServer && python unit_test/test_Yolo.py
+# "Tests" are manual scripts (cv2.imshow etc.), not pytest; paths are relative to the script, any cwd works
+python CameraServer/unit_test/test_Yolo.py
 
 # Website (dev server on :8080)
 cd Website/pi-cam-dash && npm install && npm run dev
@@ -55,11 +66,11 @@ cd ssd-pytorch && python train.py --pretrained_weights pretrained_weights.pth
 python inference.py --model checkpoints/best_model.pth --image <img> --output out.jpg
 ```
 
-Dev machine is Windows; several paths in code use backslashes and will break on Linux.
+Dev machine is Windows. Server paths are cross-platform since P0-2 (`pathlib` + `BASE_DIR`); `Clients/*.py` still use Windows-style relative paths.
 
 ## Architecture (CameraServer)
 
-**Wiring.** `app/main.py` builds singletons at import time (`FaceEmbeddingService`, `FaceRecognitionService`, `RestrictedZoneService`, `CameraManager`) and puts them plus the stream-token dicts on `app.state`. Routes reach everything through `request.app.state` — there is no DI.
+**Wiring.** `app/main.py` builds singletons at import time (`FaceEmbeddingService`, `FaceRecognitionService`, `RestrictedZoneService`, `CameraManager`) and the `lifespan` handler puts them plus the stream-token dicts on `app.state` (no shutdown cleanup yet — P1-2). Routes reach everything through `request.app.state` — there is no DI.
 
 **Per-camera pipeline.** `CameraManager.get_or_create(camera_id)` lazily creates one `StreamRecorder` (`services/streamming_service.py`) per camera, on first WS connect *or* on any REST call mentioning that camera. Each recorder loads its own YOLO, DeepSORT, RetinaFace and ArcFace models, queries Supabase (owner, notification accounts, feature flags), and starts two daemon threads; `NotificationService` adds a third. Recorders are never removed.
 

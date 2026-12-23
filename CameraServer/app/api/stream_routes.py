@@ -1,7 +1,10 @@
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse
 import asyncio
+import logging
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Streaming"])
 
@@ -13,7 +16,6 @@ async def video_feed(request: Request, token: str, camera_id: str):
     token_stop_events = app.state.token_stop_events
     token_events_lock = app.state.token_events_lock
     camera_manager = app.state.camera_manager
-    verbose = app.state.verbose
 
     with active_tokens_lock:
         if token not in active_tokens:
@@ -22,8 +24,7 @@ async def video_feed(request: Request, token: str, camera_id: str):
         active_tokens[token] += 1
         current_conn_count = active_tokens[token]
 
-    if verbose:
-        print(f"[INFO] Token {token} connected by camera={camera_id}. Total connections: {current_conn_count}")
+    logger.info("Viewer connected: token=%s... camera=%s connections=%d", token[:8], camera_id, current_conn_count)
 
     # Create Stop event for close stream
     stop_event = asyncio.Event()
@@ -40,14 +41,12 @@ async def video_feed(request: Request, token: str, camera_id: str):
             for frame in gen:
                 # check stop_event set (manual close)
                 if stop_event.is_set():
-                    if verbose:
-                        print(f"[STOP] Token {token} stop stream")
+                    logger.info("Stream stopped: token=%s...", token[:8])
                     break
 
                 # check client disconnect
                 if await request.is_disconnected():
-                    if verbose:
-                        print(f"[INFO] Client disconnected for token={token} camera={camera_id}")
+                    logger.info("Viewer disconnected: token=%s... camera=%s", token[:8], camera_id)
                     break
 
                 yield frame
@@ -68,12 +67,10 @@ async def video_feed(request: Request, token: str, camera_id: str):
                     if active_tokens[token] <= 0:
                         # delete token record
                         del active_tokens[token]
-                        if verbose:
-                            print(f"[CLEANUP] Token {token} removed. Active tokens: {len(active_tokens)}")
+                        logger.debug("Token %s... removed, active tokens: %d", token[:8], len(active_tokens))
                 else:
                     # token already removed by manual close — ok, ignore
-                    if verbose:
-                        print(f"[CLEANUP] Token {token} not found on final decrement (already removed)")
+                    logger.debug("Token %s... already removed before final decrement", token[:8])
 
     return StreamingResponse(generate(), media_type="multipart/x-mixed-replace; boundary=frame")
     
@@ -89,7 +86,6 @@ def close_stream(request: Request, data: TokenRequest):
     active_tokens_lock = app.state.active_tokens_lock
     token_events_lock = app.state.token_events_lock
     token_stop_events = app.state.token_stop_events
-    verbose = app.state.verbose
 
     token = data.token
 
@@ -114,12 +110,10 @@ def close_stream(request: Request, data: TokenRequest):
             return {"message": "Token not active or already closed", "active_tokens": len(active_tokens)}
 
         active_tokens[token] -= 1
-        if verbose:
-            print(f"[MANUAL CLOSE] Token {token} -1 → {active_tokens[token]}")
+        logger.info("Manual close: token=%s... connections=%d", token[:8], active_tokens[token])
 
         if active_tokens[token] <= 0:
             del active_tokens[token]
-            if verbose:
-                print(f"[MANUAL CLEANUP] Token {token} removed manually. Active tokens: {len(active_tokens)}")
+            logger.debug("Token %s... removed manually, active tokens: %d", token[:8], len(active_tokens))
 
     return {"message": "Stream closed successfully", "active_tokens": len(active_tokens)}
