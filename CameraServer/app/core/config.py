@@ -231,6 +231,38 @@ class Settings(BaseSettings):
     # libx264 constant-quality factor (lower = better quality, bigger files; 23 is x264's default).
     recording_crf: int = Field(default=23, ge=0, le=51, validation_alias=AliasChoices("RECORDING_CRF"))
 
+    # ---- Media server (MediaMTX, P2-1) ----
+    # legacy_ws: cameras push JPEG over /ws_camera and the API records with its own SegmentWriter.
+    # media_server: cameras push H.264 over RTSP/WHIP to MediaMTX, which records; the API's
+    # SegmentWriter is off (P2-2 moves the AI onto the RTSP stream).
+    pipeline_mode: Literal["legacy_ws", "media_server"] = Field(
+        default="legacy_ws",
+        validation_alias=AliasChoices("PIPELINE_MODE"),
+    )
+    # Shared secret MediaMTX sends as the Basic-auth password when it calls
+    # POST /internal/mediamtx/auth (authHTTPAddress http://mediamtx:<secret>@api:8000/...).
+    # Empty = the hook only answers callers on loopback / private networks.
+    mediamtx_hook_secret: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("MEDIAMTX_HOOK_SECRET"),
+    )
+    # Internal credential for server-side readers (AI worker in P2-2, playback proxy in P2-5): may
+    # read / play back every cam/<id> path and use the MediaMTX API, never publish.
+    # Empty password = no internal credential.
+    mediamtx_internal_user: str = Field(
+        default="internal",
+        validation_alias=AliasChoices("MEDIAMTX_INTERNAL_USER"),
+    )
+    mediamtx_internal_password: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("MEDIAMTX_INTERNAL_PASSWORD"),
+    )
+    # Let Prometheus scrape MediaMTX's /metrics without credentials (keep the metrics port off the host).
+    mediamtx_metrics_anonymous: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("MEDIAMTX_METRICS_ANONYMOUS"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,
@@ -312,6 +344,8 @@ class Settings(BaseSettings):
         "supabase_jwks_url",
         "stream_token_secret",
         "metrics_token",
+        "mediamtx_hook_secret",
+        "mediamtx_internal_password",
     )
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:
@@ -348,6 +382,11 @@ class Settings(BaseSettings):
     @property
     def jwks_url(self) -> str:
         return self.supabase_jwks_url or f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+
+    @property
+    def api_recording_enabled(self) -> bool:
+        """The API's own SegmentWriter records only in legacy_ws mode (MediaMTX records otherwise)."""
+        return self.recording_enabled and self.pipeline_mode == "legacy_ws"
 
     @property
     def backend_supabase_key(self) -> str:

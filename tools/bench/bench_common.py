@@ -16,6 +16,9 @@ BENCH_USER_ID = "0000beef-0000-4000-8000-000000000000"
 DEFAULT_DEVICE_TOKEN = "bench-device-token"
 # HS256 secret the offline server trusts for user JWTs; never a real project's secret.
 DEFAULT_JWT_SECRET = "bench-jwt-secret-offline-server-only-0000"
+# MediaMTX internal credential (P2-1) the offline server accepts; bench only.
+DEFAULT_MEDIAMTX_INTERNAL_USER = "internal"
+DEFAULT_MEDIAMTX_INTERNAL_PASSWORD = "bench-mediamtx-internal-password"
 
 
 def bench_camera_id(i: int) -> str:

@@ -62,6 +62,20 @@ uvicorn app.main:app --app-dir CameraServer --host 0.0.0.0 --port 8000     # fro
 
 # Docker (CPU image; mounts CameraServer/storage, reads CameraServer/.env, container paths forced to /app/storage/...)
 docker compose up --build api
+# Full stack: api :8000, mediamtx (RTSP :8554, LL-HLS :8888, WebRTC WHIP/WHEP :8889 + ICE :8189/udp,
+# playback :9996; control API :9997 and metrics :9998 only on the compose network), prometheus :9090, grafana :3000
+docker compose up --build
+docker compose up mediamtx api              # media server only (P2-1)
+# Compose-level vars (shell or repo-root .env): MEDIAMTX_HOOK_SECRET (same value reaches api + mediamtx),
+# MEDIAMTX_RECORD_DELETE_AFTER (retention, default 7d). Set PIPELINE_MODE=media_server in CameraServer/.env.
+
+# H.264 camera → MediaMTX over RTSP (P2-1; needs ffmpeg on PATH). --server default rtsp://127.0.0.1:8554
+# (env CAMERA_RTSP_SERVER), --camera-id/--token as below. Publishes rtsp://camera:<device token>@host:8554/cam/<id>.
+python Clients/camera_rtsp.py --camera-id <uuid> --source Clients/storage/clip.mp4   # file, looped
+python Clients/camera_rtsp.py --camera-id <uuid> --source 0                         # webcam (OpenCV → ffmpeg)
+rpicam-vid -t 0 -n --codec h264 --inline -o - | python Clients/camera_rtsp.py --camera-id <uuid> --source -   # Raspberry Pi HW encoder, no re-encode
+# Watch it: token from POST /cameras/{id}/stream-token, passed as ?token= (ffmpeg truncates URL user:pass to 127 chars, a JWT does not fit)
+ffplay -rtsp_transport tcp "rtsp://127.0.0.1:8554/cam/<uuid>?token=<stream token>"
 
 # Camera simulators: --server (default ws://127.0.0.1:8000, wss:// behind TLS), --camera-id <uuid>,
 # --token <device token> — or env CAMERA_SERVER / CAMERA_ID / CAMERA_DEVICE_TOKEN (prefer env for the token).
@@ -74,6 +88,7 @@ python Clients/camera1_video.py --camera-id <uuid> --video storage/clip.mp4   # 
 curl localhost:8000/metrics                                   # Prometheus text; METRICS_TOKEN (optional) = Bearer token
 python tools/bench/run_bench.py --scenario S2 --duration 60 --video <file.mp4>   # starts an OFFLINE server (Supabase + notifications stubbed), simulators, prints a BENCHMARKS.md row
 python tools/bench/run_server_offline.py --ai on                 # just the offline server (password "bench" for any camera id)
+python tools/bench/sim_cameras.py --mode rtsp --n 4 --video <file.mp4> --server rtsp://127.0.0.1:8554   # H.264 cameras → MediaMTX
 
 # Automated tests (no models, no network; markers `models`/`integration` are skipped by default)
 cd CameraServer && pytest -m "not models and not integration" && ruff check .
@@ -109,11 +124,25 @@ Frame flow:
 
 4. Viewers: `GET /video_stream?token=&camera_id=[&max_fps=]` reads from the recorder's `FrameHub` (`services/frame_hub.py`). The worker thread JPEG-encodes each frame **once** (quality `MJPEG_QUALITY`) and only while `hub.viewer_count > 0`; `publish` wakes every viewer's `asyncio.Event` via `loop.call_soon_threadsafe`. Each viewer is an async generator that waits for `seq > last_seq` (1 s timeout → disconnect / `/close_stream` check) and always takes the newest frame, so slow viewers skip frames and nothing is queued per viewer. Max `MJPEG_MAX_VIEWERS` per camera (503 beyond). Parts carry `Content-Length`. Never put blocking calls (`time.sleep`, `imencode`) in the async route.
 
-Logging/health: `LOG_FORMAT=json|text` (compose forces json; one object per line with `request_id`/`camera_id`/`event_id` from `app/core/logging.py` contextvars, use `with log_context(camera_id=...)`). Every response carries `X-Request-ID`. `/healthz` = liveness, `/readyz` = readiness (`app/core/health.py`), both public. Prometheus config/alerts in `infra/prometheus/`; add new scrape jobs there (placeholders for worker/mediamtx/event-consumer are commented). A new metric worth watching goes into `infra/grafana/dashboards/camera-ai.json` too.
+Logging/health: `LOG_FORMAT=json|text` (compose forces json; one object per line with `request_id`/`camera_id`/`event_id` from `app/core/logging.py` contextvars, use `with log_context(camera_id=...)`). Every response carries `X-Request-ID`. `/healthz` = liveness, `/readyz` = readiness (`app/core/health.py`), both public. Prometheus config/alerts in `infra/prometheus/`; add new scrape jobs there (`api` and `mediamtx` are live; placeholders for worker/event-consumer are commented). A new metric worth watching goes into `infra/grafana/dashboards/camera-ai.json` too.
 
 Metrics: `app/core/metrics.py` declares every Prometheus metric (labels only `camera`/`stage`/`channel`/`status`, never `track_id`); instrument with `with stage_timer("detect"):`. `GET /metrics` is `app/api/metrics_routes.py`. New pipeline stages or counters go there, and into the table in `tools/bench/README.md`.
 
 Cross-thread state on the recorder (`person_detection_enabled`, `face_recognition_enabled`, `zone_update_requested`, `polygons`) is guarded by `state_lock`; route handlers flip flags and the worker applies them on its next frame. Face state (`gallery`, `_face_tracks`, `_face_generation`) has its own `_face_lock`; lock order is `state_lock` → `_face_lock`, FaceWorker callbacks take only `_face_lock`.
+
+**Media server (P2-1).** `PIPELINE_MODE` = `legacy_ws` (default: JPEG over `/ws_camera`, the API records with `SegmentWriter`) | `media_server` (cameras push H.264 to MediaMTX, which records; `settings.api_recording_enabled` is false so recorders get no `SegmentWriter`; the WS ingest + AI still run until P2-2 moves the AI onto RTSP). MediaMTX `bluenviron/mediamtx:1.23.0` (pinned; `infra/mediamtx/mediamtx.yml` follows that version's schema, any key can be overridden by `MTX_<KEY>` env), only paths `cam/<camera uuid>`, RTSP over TCP only, RTMP/SRT/MoQ off.
+
+```
+camera ──H.264 RTSP/WHIP──▶ mediamtx ──fMP4──▶ storage/media_recordings/cam/<id>/<YYYY-MM-DD>/<HH-MM-SS-ffffff>_Z.mp4 (60 s segments, UTC)
+  (camera_rtsp.py)          │  ▲ every publish/read/playback/api/metrics:        └─ playback :9996 /list, /get (P2-5)
+                            │  └─ POST api:8000/internal/mediamtx/auth  (allow = 2xx)
+                            ├──RTSP──▶ AI worker (P2-2, internal credential)
+                            └──WHEP / LL-HLS──▶ browser (P2-4, stream token)
+```
+
+Auth hook `POST /internal/mediamtx/auth` (`api/mediamtx_routes.py` = HTTP + caller check, `services/mediamtx_auth.py::MediaMTXAuthorizer` = decision table, `tests/test_mediamtx_auth.py`): `publish` → device token (RTSP password or WHIP Bearer; hash checked against `cameras.device_token_hash`, never cached); `read` → stream token, `playback` → playback token (P0-4, bound to the camera in the path, wrong camera 403, bad/expired 401); internal credential `MEDIAMTX_INTERNAL_USER`/`MEDIAMTX_INTERNAL_PASSWORD` (empty = off) → read/playback on any camera + MediaMTX `api`, never publish; `metrics` anonymous while `MEDIAMTX_METRICS_ANONYMOUS` (default true; port not published); pprof/ui/unknown → 403; no credential → 401 (RTSP clients only send credentials after that challenge); Supabase down → 503. Bearer values arrive as `token`, RTSP basic auth as `password`; the token is accepted from either. Caller check: with `MEDIAMTX_HOOK_SECRET` the hook needs it as the Basic-auth password (compose puts it in `MTX_AUTHHTTPADDRESS=http://mediamtx:<secret>@api:8000/...`), without it only loopback/private IPs are answered. The body holds credentials: log only action/path/protocol/ip/decision. Readers over RTSP pass the stream token as `?token=` (MediaMTX maps it to `token`), not in the URL userinfo (ffmpeg cuts `user:pass` at 127 chars). An open session is not cut when its token expires (no `expireAt` in the answer), same as MJPEG. Measured ingest at 640x360@15 fps: JPEG q80/WS 3.23 Mbit/s vs H.264 800k/RTSP 0.70 Mbit/s (docs/BENCHMARKS.md).
+
+Raspberry Pi as a camera: `rpicam-vid --codec h264 --inline` uses the hardware encoder and pipes into `camera_rtsp.py --source -` (`-c:v copy`, no CPU encode; `--inline` repeats SPS/PPS so a reconnect can resume); alternatively run MediaMTX on the Pi with `source: rpiCamera` and forward. Details in `Clients/README.md`.
 
 **Inference engine (P1-5).** `ai/inference_engine.py`, `get_inference_engine()` (no FastAPI import: reusable by the P2-2 worker process; tests inject a fake via `CameraManager(..., inference_engine=)` / `StreamRecorder(..., inference_engine=)` / `set_inference_engine`). One detector (backend from `DETECTOR_BACKEND`, only `ultralytics-onnx` = `ai/detectors/yolo_detector.py::Yolo_Detect` for now; P3-1 adds more in `create_detector`) loaded lazily once (log `Inference engine …: detector loaded … (load #1)`; Ultralytics itself prints two `Loading … for ONNX Runtime inference` lines per load) plus one scheduler thread. `submit(camera_id, frame, ts) -> Future[InferenceResult]` never blocks; **latest-only** (a camera's unserved request is replaced, old future cancelled, `inference_replaced_total{camera}`, the replacement keeps its place in line); batches of up to `min(INFERENCE_BATCH_SIZE, detector.max_batch)` taken FIFO by first wait time (no camera starves), waiting at most `INFERENCE_MAX_WAIT_MS` after the oldest request when the batch could grow; a detector exception is set on every future of the batch; `cancel(camera_id)` (recorder `request_stop`) and `stop()` cancel pending futures. `max_batch` comes from the ONNX input shape after a warm-up: `best.onnx` has a **fixed batch of 1**, so today requests run one at a time, round-robin, on the single shared session (PERF-10: needs the `.pt` to re-export with `dynamic=True`). Metrics: `inference_batch_size`, `inference_wait_seconds`, `inference_pending`, stage `detect` = one detector call (timed on the scheduler thread).
 

@@ -1,0 +1,79 @@
+# MediaMTX configuration for Camera-AI (P2-1). Written for bluenviron/mediamtx:1.23.0 (pinned in
+# docker-compose.yml); keys left out keep that version's defaults. Any key can be overridden with an
+# MTX_<KEY> environment variable (docker-compose.yml sets the auth hook URL and the retention that way).
+#
+# Paths: cam/<camera uuid>. Cameras publish H.264 over RTSP (8554, TCP) or WHIP (8889); viewers and
+# the AI worker read over RTSP, WebRTC/WHEP (8889) or LL-HLS (8888); recordings are fMP4 segments
+# served by the playback server (9996).
+
+logLevel: info
+logDestinations: [stdout]
+
+###############################################
+# Authentication: every publish/read/playback/api/metrics request is decided by the API.
+# The request body carries the client's credentials; the API never logs them.
+#   publish  -> device token (password, or WHIP "Authorization: Bearer")
+#   read     -> short-lived stream token bound to the camera (POST /cameras/{id}/stream-token)
+#   playback -> playback token (POST /cameras/{id}/playback-token)
+#   internal -> MEDIAMTX_INTERNAL_USER/PASSWORD (AI worker, playback proxy): read, playback, api
+# docker-compose.yml overrides the address with MTX_AUTHHTTPADDRESS to add the hook secret
+# (http://mediamtx:<MEDIAMTX_HOOK_SECRET>@api:8000/...).
+authMethod: http
+authHTTPAddress: http://api:8000/internal/mediamtx/auth
+
+###############################################
+# Control API (path list for the P2-2 worker) and Prometheus metrics. Both stay on the compose network
+# (ports not published); the auth hook allows `api` with the internal credential and `metrics`
+# anonymously (MEDIAMTX_METRICS_ANONYMOUS).
+api: yes
+apiAddress: :9997
+metrics: yes
+metricsAddress: :9998
+
+###############################################
+# Playback server: /list and /get over the recorded segments (used by P2-5), playback token required.
+playback: yes
+playbackAddress: :9996
+
+###############################################
+# Protocols. RTSP over TCP only: one port to forward, works through NAT/Docker Desktop, and the UDP
+# RTP ports (8000/8001) would collide with the API's port on the host.
+rtsp: yes
+rtspTransports: [tcp]
+rtspAddress: :8554
+rtspAuthMethods: [basic]
+
+# Not used by Camera-AI: fewer open ports.
+rtmp: no
+srt: no
+moq: no
+
+hls: yes
+hlsAddress: :8888
+hlsVariant: lowLatency
+
+webrtc: yes
+webrtcAddress: :8889
+# ICE over a fixed UDP port (published by compose). P2-4 sets webrtcAdditionalHosts for remote viewers.
+webrtcLocalUDPAddress: :8189
+
+###############################################
+# Path defaults: recording.
+pathDefaults:
+  record: yes
+  recordFormat: fmp4
+  # One directory per camera and day, one file per segment; %z (UTC offset) keeps names unambiguous.
+  recordPath: /recordings/%path/%Y-%m-%d/%H-%M-%S-%f_%z
+  recordPartDuration: 1s
+  recordSegmentDuration: 60s
+  # Retention; docker-compose.yml overrides it with MTX_PATHDEFAULTS_RECORDDELETEAFTER from
+  # MEDIAMTX_RECORD_DELETE_AFTER (default 7d).
+  recordDeleteAfter: 7d
+  # A camera that reconnects replaces its stale session (same as the WS ingest).
+  overridePublisher: yes
+
+###############################################
+# Only camera paths exist; MediaMTX refuses any other path name.
+paths:
+  "~^cam/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$":
+    source: publisher

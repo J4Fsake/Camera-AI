@@ -13,7 +13,7 @@ from app.core.logging import request_id_var, setup_logging
 
 setup_logging(settings.log_level, settings.log_format)
 
-from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes, camera_routes, notification_routes  # noqa: E402
+from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes, camera_routes, notification_routes, mediamtx_routes  # noqa: E402
 from app.api.stream_routes import ViewerRegistry  # noqa: E402
 from app.core.auth import CameraAccessService  # noqa: E402
 from app.core.health import readiness  # noqa: E402
@@ -52,7 +52,13 @@ async def lifespan(app: FastAPI):
     app.state.notification_accounts = account_cache
     inference_engine.start()  # scheduler thread (re-opens the engine after a previous shutdown)
     camera_manager.start()   # recorder watchdog: idle timeout, eviction, cameras.is_online
-    logger.info("Camera server started (recordings: %s)", settings.recordings_path)
+    if settings.pipeline_mode == "media_server":
+        if not settings.mediamtx_hook_secret:
+            logger.warning("PIPELINE_MODE=media_server without MEDIAMTX_HOOK_SECRET: the MediaMTX auth hook "
+                           "answers any caller on a private network")
+        logger.info("Camera server started (pipeline: media_server, MediaMTX records; API SegmentWriter off)")
+    else:
+        logger.info("Camera server started (pipeline: legacy_ws, recordings: %s)", settings.recordings_path)
     yield
     # Finalize every open mp4 segment (meta.json "end") and stop the recorder threads.
     await asyncio.to_thread(camera_manager.stop_all)
@@ -120,5 +126,6 @@ app.include_router(ai_feature_routes.router)
 app.include_router(camera_routes.router)
 app.include_router(notification_routes.router)
 app.include_router(metrics_routes.router)
+app.include_router(mediamtx_routes.router)
 
 # uvicorn app.main:app --host 0.0.0.0 --port 8000   (or add --app-dir CameraServer from the repo root)

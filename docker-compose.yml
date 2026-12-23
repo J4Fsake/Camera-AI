@@ -1,5 +1,8 @@
-# Local stack. Later phases add more services (e.g. Redis, MediaMTX, workers) to this file.
-#   docker compose up --build            # api + prometheus (:9090) + grafana (:3000)
+# Local stack. Later phases add more services (e.g. Redis, workers) to this file.
+#   docker compose up --build            # api + mediamtx + prometheus (:9090) + grafana (:3000)
+#   docker compose up mediamtx api       # media server only (P2-1): cameras push RTSP to :8554
+# Compose-level variables (shell or a repo-root .env, git-ignored): MEDIAMTX_HOOK_SECRET (shared by
+# api and mediamtx), MEDIAMTX_RECORD_DELETE_AFTER (default 7d), GRAFANA_ADMIN_*.
 services:
   api:
     build: ./CameraServer
@@ -19,6 +22,8 @@ services:
       KNOWN_FACE_EMBEDDINGS_PATH: /app/storage/known_face_embeddings
       YOLO_MODEL_PATH: /app/app/models/Yolo/best.onnx
       LOG_FORMAT: json
+      # Must equal the secret in mediamtx's MTX_AUTHHTTPADDRESS (empty = hook answers private IPs only).
+      MEDIAMTX_HOOK_SECRET: ${MEDIAMTX_HOOK_SECRET:-}
     volumes:
       - ./CameraServer/storage:/app/storage
     restart: unless-stopped
@@ -29,6 +34,29 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  mediamtx:
+    # Pinned: infra/mediamtx/mediamtx.yml follows this version's config schema.
+    image: bluenviron/mediamtx:1.23.0
+    ports:
+      - "8554:8554"         # RTSP (TCP): cameras publish, viewers/ffplay read
+      - "8888:8888"         # LL-HLS
+      - "8889:8889"         # WebRTC: WHIP publish / WHEP read
+      - "8189:8189/udp"     # WebRTC ICE
+      - "9996:9996"         # playback server (/list, /get), playback token required
+      # 9997 (control API) and 9998 (metrics) stay on the compose network.
+    environment:
+      # Every publish/read/playback is decided by the API (app/api/mediamtx_routes.py); the hook secret
+      # travels as the Basic-auth password of this URL.
+      MTX_AUTHHTTPADDRESS: http://mediamtx:${MEDIAMTX_HOOK_SECRET:-}@api:8000/internal/mediamtx/auth
+      MTX_PATHDEFAULTS_RECORDDELETEAFTER: ${MEDIAMTX_RECORD_DELETE_AFTER:-7d}
+    volumes:
+      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+      # fMP4 segments: cam/<camera_id>/<YYYY-MM-DD>/<HH-MM-SS-ffffff>_<utc offset>.mp4
+      - ./CameraServer/storage/media_recordings:/recordings
+    depends_on:
+      - api
+    restart: unless-stopped
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -43,6 +71,7 @@ services:
       - --storage.tsdb.retention.time=7d
     depends_on:
       - api
+      - mediamtx
     restart: unless-stopped
 
   grafana:

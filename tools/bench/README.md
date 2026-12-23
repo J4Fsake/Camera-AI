@@ -6,7 +6,7 @@ Results go into `docs/BENCHMARKS.md`.
 | Script | Purpose |
 |---|---|
 | `run_server_offline.py` | Starts the real server with Supabase and notification sending **stubbed** (no network, no `.env` values used). Auth stays on with bench credentials (see below). |
-| `sim_cameras.py` | N cameras pushing JPEG frames over `/ws_camera/{id}` at an exact fps, looping a video, with a burned-in send timestamp. |
+| `sim_cameras.py` | N cameras pushing JPEG frames over `/ws_camera/{id}` at an exact fps, looping a video, with a burned-in send timestamp. `--mode rtsp` (P2-1): the same stamped frames encoded to H.264 by one ffmpeg per camera and published to MediaMTX. |
 | `sim_viewers.py` | M MJPEG viewers of one camera: raw fps, unique fps, Mbit/s and end-to-end latency (from the burned-in timestamp). |
 | `run_bench.py` | Runs scenario S1–S4 end to end and prints one markdown row for `docs/BENCHMARKS.md`. |
 
@@ -78,6 +78,22 @@ Camera ids must be UUIDs (P0-4): `sim_*` use `00000000-0000-4000-8000-0000000000
   it as `Authorization: Bearer …` (default, or `--token` / env `CAMERA_DEVICE_TOKEN`);
 * user JWTs are HS256 with `bench_common.DEFAULT_JWT_SECRET` (`--jwt-secret`); `sim_viewers.py` mints one,
   trades it for a stream token per viewer (`POST /cameras/{id}/stream-token`) and opens `/video_stream`.
+
+## RTSP / MediaMTX mode (P2-1)
+
+```bash
+# MediaMTX + an api whose auth hook accepts the bench credentials, e.g. the offline server on the host
+# (MediaMTX in Docker reaches it at host.docker.internal; set MTX_AUTHHTTPADDRESS accordingly):
+python tools/bench/run_server_offline.py --host 0.0.0.0 --pipeline-mode media_server
+python tools/bench/sim_cameras.py --mode rtsp --n 4 --video v.mp4 --fps 15 --size 640x360 \
+    --server rtsp://127.0.0.1:8554 --bitrate 800k --duration 60 --stats out.json
+```
+
+Needs `ffmpeg` on PATH (`--ffmpeg`). Each camera publishes `rtsp://camera:<token>@host/cam/<id>` (TCP)
+with the encoder settings of `Clients/camera_rtsp.py`; `mbit_s` is the encoded H.264 payload (counted from
+a `tee` copy on ffmpeg's stdout), directly comparable to the JPEG bytes of the WS mode. A 401 from
+MediaMTX stops that camera (`auth_failed` in the stats). The offline server's hook accepts the device
+token `bench-device-token` and the internal credential `internal` / `bench-mediamtx-internal-password`.
 
 ## Against a real server
 
