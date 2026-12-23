@@ -1,0 +1,16 @@
+# ADR 0007 — MediaMTX thay vì tự stream JPEG qua WebSocket/MJPEG
+
+- **Trạng thái:** Chấp nhận (quyết định ở P2-1, ghi lại ở P4-4, 2026-12-23)
+- **Bối cảnh:** Thiết kế ban đầu: camera gửi từng frame JPEG qua WebSocket (`/ws_camera/{id}`), API giải mã, chạy AI, vẽ box lên hình, encode lại JPEG và phát MJPEG cho người xem; ghi hình bằng cách API tự encode mp4. Số đo baseline (P0-6, `docs/BENCHMARKS.md`): 1 viewer MJPEG làm API tốn 102 % CPU (một nhân đầy) so với 4 % khi không có viewer (PERF-1, sau P1-1 còn 5-6 %); băng thông vào 3.2 Mbit/s mỗi camera (JPEG q80); độ trễ tới người xem 94 / 369 ms (p50 / p95) ở S3; hình có box nên người xem không thể tắt box; API vừa là điểm nhận ảnh, vừa chạy AI, vừa phát video nên một thành phần chậm kéo cả ba.
+- **Quyết định:** dùng MediaMTX (`bluenviron/mediamtx:1.23.0`, ghim phiên bản) làm media server. Camera đẩy H.264 qua RTSP (hoặc WHIP) vào path `cam/<camera uuid>`; MediaMTX ghi fMP4 phân đoạn 60 s, phát WebRTC (WHEP) và LL-HLS cho trình duyệt, và có playback server (`/list`, `/get`). Mọi publish/read/playback được MediaMTX hỏi API qua HTTP hook `POST /internal/mediamtx/auth` (xem ADR 0011), nên xác thực nằm một chỗ. AI chạy ở process riêng (`python -m app.worker`), đọc RTSP từ MediaMTX bằng credential nội bộ. Chế độ cũ (`PIPELINE_MODE=legacy_ws`, MJPEG) được giữ làm fallback và làm mốc so sánh.
+- **Phương án đã cân nhắc:**
+  - *Giữ MJPEG, chỉ sửa tiếp (FrameHub, giảm chất lượng, giảm fps).* P1-1 đã làm: CPU 102 → 5 % cho 1-5 viewer. Nhưng băng thông vẫn là JPEG (3.2 Mbit/s mỗi camera và mỗi viewer), phải encode lại mọi frame, và AI vẫn dính vào API.
+  - *Tự viết bộ phát WebRTC/HLS (aiortc, ffmpeg).* Phải tự lo ICE, jitter, GOP, ghi hình, playback, xác thực: là một sản phẩm khác. MediaMTX là một binary, cấu hình YAML, có metrics.
+  - *Janus, LiveKit, Ant Media, go2rtc.* Mạnh hơn nhưng nặng hơn cho nhu cầu "1 publisher, N viewer, ghi hình, auth bằng hook". MediaMTX có sẵn đúng bốn thứ cần (RTSP ingest, WebRTC/LL-HLS, ghi fMP4, playback) và hook auth HTTP. Chưa so sánh bằng đo.
+- **Hệ quả (số đo ở `docs/BENCHMARKS.md`, mục "Kết quả"):**
+  - Băng thông vào **3.21 → 0.69 Mbit/s** mỗi camera (÷4.6); ghi hình không phải encode lại: ~7.5 GB/ngày mỗi camera.
+  - Độ trễ glass-to-glass (Edge headless) MJPEG **99 / 134 ms → WebRTC 61 / 78 ms** (p50 / p95, 1 viewer, cùng máy); LL-HLS (fallback) ~0.9 s.
+  - API không còn chạy AI: 2-6 % CPU thay vì 118-580 %; worker sập hay chậm không làm đứng video (kiểm ở P2-4: tắt worker, video vẫn 15 fps, overlay biến mất).
+  - Viewer WebRTC tốn ~2.1 % một nhân MediaMTX mỗi viewer (20 viewer = 43 %), không đụng tới AI.
+  - Đánh đổi: thêm 4 thành phần cần vận hành (MediaMTX, Redis, worker, consumer); camera phải mã hoá H.264 (Raspberry Pi dùng encoder phần cứng, `Clients/README.md`); WebRTC chỉ có host candidate, chưa có STUN/TURN nên viewer ngoài LAN rơi xuống LL-HLS (OPS-12); `/get` của playback không hỗ trợ `Range` nên mỗi lần tua là một URL mới (BUG-25); với nhiều camera, worker chạy YOLO mỗi frame nên FPS mỗi camera thấp hơn legacy ở cùng tải (S4: 5.2 so với 13.4 fps; cùng khối lượng `WORKER_FRAME_SKIP=2` thì 10.3 so với 12.8 fps).
+- **Khi nào xem lại:** cần TURN/NAT traversal (thêm coturn, `webrtcICEServers2`), hoặc phải scale quá một MediaMTX (nhiều instance sau load balancer, CDN cho LL-HLS).
