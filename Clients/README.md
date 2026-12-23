@@ -3,6 +3,8 @@
 Two ways to feed a camera into Camera-AI. Both need the camera's UUID and its **device token**
 (website → Dashboard → edit camera → "Tạo token thiết bị"; shown once, a new one invalidates the old).
 Prefer env vars for the token (`CAMERA_DEVICE_TOKEN`): command-line flags are visible in the process list.
+The scripts read `CAMERA_ID`, `CAMERA_DEVICE_TOKEN`, `CAMERA_SERVER`, `CAMERA_RTSP_SERVER` and `FFMPEG` from the
+repo-root `.env` (the one config file of the repo; nothing else is taken from it). Real env vars and flags win.
 
 | Client | Transport | Server side | Bandwidth at 640x360@15 fps |
 |---|---|---|---|

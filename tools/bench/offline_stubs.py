@@ -2,7 +2,7 @@
 
 Nothing in ``CameraServer/app`` is changed: call ``offline_env`` + ``os.environ.update`` and
 ``install_stubs`` BEFORE importing ``app.main`` / ``app.worker.main``. Every credential-bearing setting is
-overridden, so a real ``CameraServer/.env`` is never used to talk to Supabase, Gmail or Telegram.
+overridden, so a real ``.env`` (repo root or ``CameraServer/``) is never used to talk to Supabase, Gmail or Telegram.
 """
 
 import hashlib

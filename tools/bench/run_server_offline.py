@@ -7,7 +7,7 @@ Nothing in ``CameraServer/app`` is changed: before importing the app this script
   * monkeypatches the Gmail/Telegram senders to no-ops that report success, and keeps ``events``
     rows in memory (each row and its notify_status is printed),
   * overrides every credential-bearing setting via environment variables, so a real
-    ``CameraServer/.env`` is never used to talk to Supabase, Gmail or Telegram.
+    the real ``.env`` is never used to talk to Supabase, Gmail or Telegram.
 
 Auth (P0-4) stays on, with bench credentials: every UUID camera exists, is owned by
 ``bench_common.BENCH_USER_ID`` and accepts the device token ``--device-token`` (default

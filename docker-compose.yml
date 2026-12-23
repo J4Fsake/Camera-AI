@@ -5,10 +5,10 @@
 #                                                # media_server pipeline (P2-2/P2-3): cameras push RTSP to :8554,
 #                                                # the AI worker reads it and publishes to Redis, the event
 #                                                # consumer stores events and sends the notifications
-# Set PIPELINE_MODE=media_server + MEDIAMTX_INTERNAL_PASSWORD in CameraServer/.env for that pipeline.
-# Compose-level variables (shell or a repo-root .env, git-ignored): MEDIAMTX_HOOK_SECRET (shared by
-# api and mediamtx), MEDIAMTX_RECORD_DELETE_AFTER (default 7d), MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS
-# (default 127.0.0.1; add the LAN IP for WebRTC viewers on other machines), GRAFANA_ADMIN_*.
+# ONE config file: the repo-root .env (cp .env.example .env). Compose reads it twice: for ${...}
+# interpolation in this file (MEDIAMTX_HOOK_SECRET, MEDIAMTX_RECORD_DELETE_AFTER,
+# MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS, GRAFANA_ADMIN_*) and as env_file of the api/worker/event-consumer
+# containers. Set PIPELINE_MODE=media_server + MEDIAMTX_INTERNAL_PASSWORD there for that pipeline.
 services:
   api:
     build: ./CameraServer
@@ -16,9 +16,9 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      # Same file as for a local run. Optional so the image can be built/started without it;
-      # without SUPABASE_URL / SUPABASE_KEY the app refuses to start.
-      - path: ./CameraServer/.env
+      # The repo-root .env, same file as for a local run. Optional so the image can be built/started
+      # without it; without SUPABASE_URL / SUPABASE_KEY the app refuses to start.
+      - path: ./.env
         required: false
     environment:
       # Container paths win over whatever the .env contains (it may hold Windows paths).
@@ -97,7 +97,7 @@ services:
     image: camera-ai-api
     command: ["python", "-m", "app.worker"]
     env_file:
-      - path: ./CameraServer/.env
+      - path: ./.env
         required: false
     environment:
       RECORDINGS_PATH: /app/storage/recordings
@@ -133,7 +133,7 @@ services:
     image: camera-ai-api
     command: ["python", "-m", "app.event_consumer"]
     env_file:
-      - path: ./CameraServer/.env
+      - path: ./.env
         required: false
     environment:
       SAVED_IMAGES_PATH: /app/storage/saved_images

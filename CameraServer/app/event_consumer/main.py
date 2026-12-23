@@ -21,7 +21,7 @@ import socket
 import sys
 import threading
 
-from app.core.config import settings
+from app.core.config import env_file_note, settings
 from app.core.logging import setup_logging
 
 logger = logging.getLogger("app.event_consumer")
@@ -119,6 +119,7 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGINT, _on_signal)
     signal.signal(signal.SIGTERM, _on_signal)
 
+    logger.info(env_file_note())
     consumer = build_consumer(redis_client, abort=abort, describer=build_describer(settings))
     stale_after = max(120.0, 3 * settings.event_consumer_block_ms / 1000)
 

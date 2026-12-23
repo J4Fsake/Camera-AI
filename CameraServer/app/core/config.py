@@ -1,4 +1,9 @@
-"""Typed server settings, read from environment variables and ``CameraServer/.env``.
+"""Typed server settings, read from environment variables and ONE ``.env`` file.
+
+The file is the repo-root ``.env`` (shared by the server, worker, event consumer, docker compose, the
+website's Vite build and the camera clients). ``CameraServer/.env`` is read only when there is no
+repo-root ``.env`` (old layout). ``CAMERA_AI_ENV_FILE`` overrides the choice (empty = no file at all,
+used by the tests). Real environment variables always win over the file.
 
 Relative paths are resolved against ``BASE_DIR`` (the ``CameraServer/`` folder), never against the
 current working directory, so the server can be started from anywhere
@@ -8,6 +13,7 @@ Legacy key names from the first ``.env`` layout (``VITE_SUPABASE_*``, ``gmail``,
 are still accepted so existing ``.env`` files keep working.
 """
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -17,11 +23,42 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # CameraServer/ (this file is CameraServer/app/core/config.py)
 BASE_DIR = Path(__file__).resolve().parents[2]
+# Repository root (the folder that holds CameraServer/, Website/, Clients/).
+REPO_DIR = BASE_DIR.parent
+ROOT_ENV_FILE = REPO_DIR / ".env"
+LEGACY_ENV_FILE = BASE_DIR / ".env"
+
+
+def resolve_env_file() -> Path | None:
+    """The single .env file the settings read, or None (CAMERA_AI_ENV_FILE="" or no file at all)."""
+    override = os.environ.get("CAMERA_AI_ENV_FILE")
+    if override is not None:
+        return Path(override) if override.strip() else None
+    if ROOT_ENV_FILE.is_file():
+        return ROOT_ENV_FILE
+    if LEGACY_ENV_FILE.is_file():
+        return LEGACY_ENV_FILE
+    return None
+
+
+ENV_FILE = resolve_env_file()
+
+
+def env_file_note() -> str:
+    """One log line saying which .env file is in use (and if an old one is being ignored)."""
+    if ENV_FILE is None:
+        return "Config: no .env file, environment variables only"
+    note = f"Config: {ENV_FILE}"
+    if ENV_FILE == ROOT_ENV_FILE and LEGACY_ENV_FILE.is_file():
+        note += f" ({LEGACY_ENV_FILE} also exists and is IGNORED: move what you still need into {ROOT_ENV_FILE})"
+    elif ENV_FILE == LEGACY_ENV_FILE:
+        note += f" (old location; move it to {ROOT_ENV_FILE}, the one file for every part of the repo)"
+    return note
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
+        env_file=ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
         populate_by_name=True,

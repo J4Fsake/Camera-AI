@@ -9,7 +9,7 @@ Từ task P0-1, `.env`, `storage/`, `__pycache__/`, `.vs/` và video không còn
 - [ ] **Gmail app password** (`app_password`)
   1. Google Account → Security → 2-Step Verification → App passwords.
   2. Xoá app password đang dùng cho server.
-  3. Tạo password mới và ghi vào `CameraServer/.env` (chỉ file trên máy, không commit).
+  3. Tạo password mới và ghi vào `.env` ở gốc repo (chỉ file trên máy, không commit; file cũ `CameraServer/.env` cũng không được commit).
   4. Vào Security → Recent security activity, kiểm tra có đăng nhập lạ không.
 
 - [ ] **Telegram bot token** (`telegram_bot_token`)
@@ -64,4 +64,4 @@ Từ task P0-1, `.env`, `storage/`, `__pycache__/`, `.vs/` và video không còn
 
 - [ ] Cài pre-commit hook quét secret, ví dụ [gitleaks](https://github.com/gitleaks/gitleaks): `gitleaks protect --staged`. Sẽ thêm vào CI ở task P4-1.
 - [ ] Bật GitHub **Secret scanning** và **Push protection** (Settings → Code security).
-- [ ] Người mới vào dự án: `cp CameraServer/.env.example CameraServer/.env` rồi tự điền giá trị. Không gửi `.env` qua chat hay email.
+- [ ] Người mới vào dự án: `cp .env.example .env` (ở gốc repo, file cấu hình duy nhất) rồi tự điền giá trị. Không gửi `.env` qua chat hay email.

@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import settings
+from app.core.config import env_file_note, settings
 from app.core.logging import request_id_var, setup_logging
 
 setup_logging(settings.log_level, settings.log_format)
@@ -48,6 +48,7 @@ control_bus = build_control_publisher(settings)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logger.info(env_file_note())
     app.state.viewer_registry = ViewerRegistry()
     app.state.camera_access = CameraAccessService()
     app.state.restricted_zone_service = zone_service

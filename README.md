@@ -92,28 +92,35 @@ face models, so the first `docker compose build` takes several minutes.
 3. Optional, only for the website's Admin page (user list/create/edit):
    `supabase functions deploy admin-users` from `Website/pi-cam-dash/` (the platform injects the keys it needs).
 
-### 2. Server stack
+### 2. Configuration: one `.env` file
+
+Every part of the repo (server, AI worker, event consumer, docker compose, the website's Vite build, the
+camera clients) reads the **same** file, `.env` at the repo root:
 
 ```bash
-cp CameraServer/.env.example CameraServer/.env     # git-ignored; never commit it
+cp .env.example .env     # git-ignored; never commit it
 ```
 
-Edit `CameraServer/.env`:
+Edit `.env`:
 
 | Key | Value |
 |---|---|
-| `SUPABASE_URL`, `SUPABASE_KEY` | project URL and publishable key |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | project URL and publishable (anon) key; used by the website **and** the server. Never put the service-role key in a `VITE_*` key: those are built into the website |
 | `SUPABASE_SERVICE_ROLE_KEY` | service-role key (server side only) |
 | `SUPABASE_JWT_SECRET` | only if the project signs HS256 (asymmetric keys are verified through JWKS) |
 | `STREAM_TOKEN_SECRET` | `python -c "import secrets; print(secrets.token_urlsafe(48))"` (>= 32 chars) |
-| `CORS_ORIGINS` | `http://localhost:8080` (the website dev server) |
+| `CORS_ORIGINS` | default `http://localhost:8080` (the website dev server) is fine locally |
 | `PIPELINE_MODE` | `media_server` |
 | `MEDIAMTX_INTERNAL_PASSWORD` | any long random string (the worker reads RTSP and the MediaMTX API with it) |
 | `GMAIL_*`, `TELEGRAM_BOT_TOKEN` | your sender accounts, or **empty** to disable a channel (the example values are dummies) |
+| `MEDIAMTX_HOOK_SECRET` | optional, url-safe random string: compose passes it to `api` and `mediamtx` (without it the auth hook only answers private-network callers) |
+| `VITE_API_BASE_URL` | `http://localhost:8000` (the API as the browser reaches it) |
+| `CAMERA_ID`, `CAMERA_DEVICE_TOKEN` | filled in step 3 (read by the scripts in `Clients/`) |
 
-Optionally put `MEDIAMTX_HOOK_SECRET=<url-safe random string>` in the shell or a repo-root `.env`: compose
-passes the same value to `api` and `mediamtx` (without it the auth hook only answers private-network
-callers). Then:
+The server logs which file it read at startup (`Config: …`). An old `CameraServer/.env` is used only when
+there is no repo-root `.env`.
+
+### 3. Server stack
 
 ```bash
 docker compose up --build
@@ -126,11 +133,10 @@ This starts `api` (:8000), `mediamtx` (RTSP :8554, LL-HLS :8888, WebRTC :8889 + 
 and `http://localhost:8000/readyz` (also checks Supabase and Redis). Viewers on other machines need
 `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS=<server LAN IP>` for WebRTC (otherwise they fall back to LL-HLS).
 
-### 3. Website
+### 4. Website
 
 ```bash
-cd Website/pi-cam-dash
-cp .env.example .env     # VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_API_BASE_URL=http://localhost:8000
+cd Website/pi-cam-dash   # reads the VITE_* keys of the repo-root .env
 npm install
 npm run dev              # http://localhost:8080
 ```
@@ -138,16 +144,17 @@ npm run dev              # http://localhost:8080
 Sign up, then **Dashboard → add a camera**. Open the camera: its UUID is the last part of the URL
 (`/camera/<uuid>`). Edit the camera:
 
-1. **"Tạo token thiết bị"** (create a device token): the token is shown **once**; copy it.
+1. **"Tạo token thiết bị"** (create a device token): the token is shown **once**; put it and the camera
+   UUID into `.env` as `CAMERA_DEVICE_TOKEN` / `CAMERA_ID`.
 2. Turn on **"Bật Chế độ Giám sát"** (person detection; **off by default**: the worker only runs
    pipelines for cameras that have it on) and save. Face recognition is the switch below it.
 3. Optional: add notification accounts under Profile, and draw a restricted zone on the camera page.
 
-### 4. Start a camera
+### 5. Start a camera
 
 ```bash
-export CAMERA_ID=<camera uuid> CAMERA_DEVICE_TOKEN=<device token>
 python Clients/camera_rtsp.py --source path/to/video.mp4        # looped file; or --source 0 for a webcam
+# CAMERA_ID / CAMERA_DEVICE_TOKEN come from .env (or --camera-id / --token)
 ```
 
 The client needs `ffmpeg` on PATH (details, Raspberry Pi hardware encoder: [`Clients/README.md`](Clients/README.md)).
@@ -160,8 +167,8 @@ worker starts drawing boxes. Walk into a zone for `INTRUSION_HOLD_SECONDS` (2 s)
 `PIPELINE_MODE=legacy_ws` (the default in `.env.example`) needs no Redis, worker or consumer: the API
 receives JPEG frames over WebSocket, runs the AI itself and serves MJPEG. Run it with
 `cd CameraServer && uvicorn app.main:app --port 8000` (Python 3.11 +
-`pip install -r requirements.txt`; on Linux read the PyTorch note at the top of that file) and feed it with `python Clients/camera1_video.py --camera-id <uuid>
---video clip.mp4` (token via `CAMERA_DEVICE_TOKEN`). It is kept as a fallback and as the baseline of the
+`pip install -r requirements.txt`; on Linux read the PyTorch note at the top of that file) and feed it with `python Clients/camera1_video.py --video clip.mp4`
+(camera id and token from `.env`). It is kept as a fallback and as the baseline of the
 benchmarks below.
 
 ### Tests

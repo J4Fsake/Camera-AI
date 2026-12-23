@@ -35,6 +35,8 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import repo_env  # noqa: F401  (CAMERA_* / FFMPEG from the repo-root .env, before argparse reads them)
+
 AUTH_FAILED = re.compile(r"\b(401|403)\b|Unauthorized|Forbidden", re.IGNORECASE)
 BACKOFF_MAX = 30.0
 STABLE_AFTER = 30.0  # a run this long resets the backoff
