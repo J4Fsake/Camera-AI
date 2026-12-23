@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  createAdminUser,
+  listAdminUsers,
+  updateAdminUser,
+} from "@/lib/adminUsers";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -171,13 +176,11 @@ const Admin = () => {
         .from("profiles")
         .select("id, full_name");
 
-      const { data: authData } = await supabase.auth.admin.listUsers();
+      const authUsers = await listAdminUsers();
 
       const conversationsWithDetails = (data || []).map((conv) => {
         const profile = profiles?.find((p) => p.id === conv.user_id);
-        const authUser = authData?.users.find(
-          (u: any) => u.id === conv.user_id
-        );
+        const authUser = authUsers.find((u) => u.id === conv.user_id);
 
         return {
           ...conv,
@@ -338,14 +341,11 @@ const Admin = () => {
       if (profileError) throw profileError;
 
       // Fetch auth users to get emails
-      const { data: authData, error: authError } =
-        await supabase.auth.admin.listUsers();
-
-      if (authError) throw authError;
+      const authUsers = await listAdminUsers();
 
       // Merge profile data with email from auth
       const mergedUsers: UserProfile[] = (profiles || []).map((profile) => {
-        const authUser = authData.users.find((u: any) => u.id === profile.id);
+        const authUser = authUsers.find((u) => u.id === profile.id);
         return {
           id: profile.id,
           full_name: profile.full_name,
@@ -380,18 +380,14 @@ const Admin = () => {
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const { data: authData, error: authError } =
-        await supabase.auth.admin.createUser({
-          email: newUser.email,
-          password: newUser.password,
-          email_confirm: true,
-          user_metadata: {
-            full_name: newUser.full_name,
-            phone_number: newUser.phone_number,
-          },
-        });
-
-      if (authError) throw authError;
+      await createAdminUser({
+        email: newUser.email,
+        password: newUser.password,
+        metadata: {
+          full_name: newUser.full_name,
+          phone_number: newUser.phone_number,
+        },
+      });
 
       toast.success("Đã thêm người dùng thành công");
       setAddUserOpen(false);
@@ -423,12 +419,9 @@ const Admin = () => {
         (editingUser as any).newPassword &&
         (editingUser as any).newPassword.trim() !== ""
       ) {
-        const { error: passwordError } =
-          await supabase.auth.admin.updateUserById(editingUser.id, {
-            password: (editingUser as any).newPassword,
-          });
-
-        if (passwordError) throw passwordError;
+        await updateAdminUser(editingUser.id, {
+          password: (editingUser as any).newPassword,
+        });
       }
 
       toast.success("Đã cập nhật thông tin người dùng");

@@ -1,1 +1,7 @@
 project_id = "eegxeeyltxbtxhbhbpps"
+
+# Auth is done inside the function (auth.getUser + has_role), including for the CORS preflight, which
+# carries no JWT; so the gateway check is off. Without verify_jwt=false the OPTIONS request would be
+# rejected with 401 before it reaches the function and the browser could never call it.
+[functions.admin-users]
+verify_jwt = false
