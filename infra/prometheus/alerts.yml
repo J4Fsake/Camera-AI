@@ -19,13 +19,20 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Notification channel {{ $labels.channel }} keeps failing"
-      # Metric is added by P2-3 (event consumer); silent until then.
+      # P2-3 event consumer: entries that failed EVENT_CONSUMER_MAX_DELIVERIES times (inspect with
+      # XRANGE events:dlq - +, fix the cause, then python -m app.event_consumer --replay-dlq).
       - alert: DeadLetterQueueNotEmpty
-        expr: dlq_size > 0
+        expr: max(dlq_size) > 0
         for: 1m
         labels: {severity: warning}
         annotations:
           summary: "Dead-letter queue holds {{ $value }} messages"
+      - alert: EventsPendingTooLong
+        expr: max(redis_stream_pending{stream="events"}) > 0 and max(redis_stream_pending{stream="events"} offset 10m) > 0 and sum(increase(event_consumer_messages_total{outcome="acked"}[10m])) == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Intrusion events pending for over 10 min without any ACK (consumer stuck or every delivery failing)"
       - alert: TargetDown
         expr: up == 0
         for: 1m

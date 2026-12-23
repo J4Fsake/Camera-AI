@@ -288,6 +288,53 @@ export type Database = {
         };
         Relationships: [];
       };
+      notification_log: {
+        Row: {
+          attempts: number;
+          channel: string;
+          created_at: string;
+          error: string | null;
+          event_id: string;
+          id: number;
+          recipient: string;
+          status: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          attempts?: number;
+          channel: string;
+          created_at?: string;
+          error?: string | null;
+          event_id: string;
+          id?: never;
+          recipient: string;
+          status: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          attempts?: number;
+          channel?: string;
+          created_at?: string;
+          error?: string | null;
+          event_id?: string;
+          id?: never;
+          recipient?: string;
+          status?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "notification_log_event_id_fkey";
+            columns: ["event_id"];
+            isOneToOne: false;
+            referencedRelation: "events";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
       profiles: {
         Row: {
           created_at: string | null;

@@ -28,8 +28,8 @@ scrape_configs:
     static_configs:
       - targets: ["worker:9100"]
 
-  # ---- Enabled by later tasks (uncomment when the service exists in docker-compose.yml) ----
-  # P2-3: event consumer
-  # - job_name: event-consumer
-  #   static_configs:
-  #     - targets: ["event-consumer:9100"]
+  # P2-3: event consumer (python -m app.event_consumer; /metrics on EVENT_CONSUMER_METRICS_PORT).
+  # Same METRICS_TOKEN rule as the api job. With --scale event-consumer=N use dns_sd_configs instead.
+  - job_name: event-consumer
+    static_configs:
+      - targets: ["event-consumer:9101"]
