@@ -59,7 +59,3 @@ def stage_timer(stage: str):
         yield
     finally:
         STAGE_SECONDS.labels(stage).observe(time.perf_counter() - start)
-
-
-def observe_stage(stage: str, seconds: float) -> None:
-    STAGE_SECONDS.labels(stage).observe(seconds)
