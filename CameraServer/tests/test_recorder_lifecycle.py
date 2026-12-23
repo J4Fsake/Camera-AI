@@ -320,7 +320,14 @@ def stub_recorder_env(tmp_path, monkeypatch):
             pass
 
     owners = {CAM_A: USER_A}
-    monkeypatch.setattr(ss, "Yolo_Detect", Dummy)
+    class FakeEngine:  # shared InferenceEngine stand-in: no YOLO load
+        def warmup(self):
+            pass
+
+        def cancel(self, camera_id):
+            return False
+
+    monkeypatch.setattr(ss, "get_inference_engine", lambda: FakeEngine())
     monkeypatch.setattr(ss, "ByteTrackTracker", Dummy)
     monkeypatch.setattr(ss, "RECORDINGS_PATH", str(tmp_path))
     monkeypatch.setattr(ss.CameraRepository, "get_user_id", staticmethod(lambda cid: owners.get(cid)))

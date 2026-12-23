@@ -532,7 +532,14 @@ def test_recorder_emits_through_sink_with_raw_snapshot(tmp_path, monkeypatch):
             pass
 
     repo = FakeRepo()
-    monkeypatch.setattr(ss, "Yolo_Detect", Dummy)
+    class FakeEngine:  # shared InferenceEngine stand-in (P1-5): no YOLO load
+        def warmup(self):
+            pass
+
+        def cancel(self, camera_id):
+            return False
+
+    monkeypatch.setattr(ss, "get_inference_engine", lambda: FakeEngine())
     monkeypatch.setattr(ss, "ByteTrackTracker", Dummy)
     monkeypatch.setattr(ss, "RECORDINGS_PATH", str(tmp_path / "rec"))
     monkeypatch.setattr(file_service, "SAVED_IMAGES_PATH", str(tmp_path / "img"))

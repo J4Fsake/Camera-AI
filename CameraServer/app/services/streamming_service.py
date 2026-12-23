@@ -4,6 +4,7 @@ import json
 import logging
 import time
 import threading
+from concurrent.futures import CancelledError, TimeoutError as FutureTimeout
 from datetime import datetime, timedelta
 from queue import Queue, Empty, Full
 
@@ -19,7 +20,7 @@ from app.services.recorder_lifecycle import RecorderLifecycle, RecorderState
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.face_gallery import FaceGallery
 
-from app.ai.detectors.yolo_detector import Yolo_Detect
+from app.ai.inference_engine import get_inference_engine
 from app.ai.trackers.bytetrack_tracker import ByteTrackTracker
 
 from app.services.event_sink import EventDeduper, IntrusionEvent, LocalEventSink, publish_event, utc_from_timestamp
@@ -41,7 +42,8 @@ class StreamRecorder:
     """
 
     def __init__(self, camera_id: str,
-                 frame_skip=None, rotate_seconds=60, fixed_fps=15, clock=time.monotonic, face_worker=None):
+                 frame_skip=None, rotate_seconds=60, fixed_fps=15, clock=time.monotonic, face_worker=None,
+                 inference_engine=None):
 
         self.camera_id = camera_id
         self.user_id = CameraRepository.get_user_id(camera_id)
@@ -58,7 +60,13 @@ class StreamRecorder:
         # -----------------------------
         # Models + Tracker + Intrusion
         # -----------------------------
-        self.model = Yolo_Detect(str(settings.yolo_model_path))
+        # Person detection runs in the process-wide InferenceEngine (ai/inference_engine.py): one
+        # model and one scheduler thread for every camera. warmup() loads it once (first recorder;
+        # we run in a worker thread, see CameraManager.get_or_create), later recorders reuse it.
+        self.inference = inference_engine or get_inference_engine()
+        self.inference.warmup()
+        self.inference_timeout = settings.inference_timeout_seconds
+        self._detect_error_logged_at = 0.0
         # One tracker per camera, independent of the detector. It is only stepped on detection
         # frames, so keep lost tracks ~2 s whatever fixed_fps / frame_skip are.
         self.tracker = ByteTrackTracker(
@@ -301,11 +309,13 @@ class StreamRecorder:
                 # Detect + track (detection frames only, see docstring)
                 is_detect_frame = self.frame_id % self.frame_skip == 0
                 if is_detect_frame:
-                    with stage_timer("detect"):
-                        detections = self.model.detect(frame)
-                    # Always step, even with no detections, so lost tracks age out.
-                    with stage_timer("track"):
-                        tracked = self.tracker.update(detections)
+                    detections = self._detect(frame)
+                    if detections is None:   # no answer: treat it as a frame between detections
+                        is_detect_frame = False
+                    else:
+                        # Always step, even with no detections, so lost tracks age out.
+                        with stage_timer("track"):
+                            tracked = self.tracker.update(detections)
 
                 # Zones
                 with self.state_lock:
@@ -342,6 +352,29 @@ class StreamRecorder:
 
             self.frame_id += 1
             self._publish(frame)
+
+    def _detect(self, frame):
+        """Detections for ``frame`` from the shared engine (the "detect" stage is timed there, per
+        batch), or None if none came back: request cancelled (recorder stopping, engine stopped),
+        timed out, or the detector failed."""
+        try:
+            fut = self.inference.submit(self.camera_id, frame, time.time())
+            return fut.result(self.inference_timeout).detections
+        except CancelledError:
+            return None
+        except FutureTimeout:
+            self.inference.cancel(self.camera_id)
+            self._log_detect_problem("detection timed out after %.1f s", self.inference_timeout)
+            return None
+        except Exception as e:
+            self._log_detect_problem("detection failed: %r", e)
+            return None
+
+    def _log_detect_problem(self, msg, *args):
+        now = time.monotonic()
+        if now - self._detect_error_logged_at >= 10.0:  # at most one line per 10 s per camera
+            self._detect_error_logged_at = now
+            logger.warning("Camera %s: " + msg, self.camera_id, *args)
 
     # ==============================================================
     # Face recognition (async)
@@ -639,6 +672,7 @@ class StreamRecorder:
         if not self.lifecycle.stop():
             return
         self.is_running = False
+        self.inference.cancel(self.camera_id)  # unblocks a worker waiting on a queued detection
         self.hub.close()
         self.event_sink.request_stop()   # also interrupts a notification retry backoff
         try:
