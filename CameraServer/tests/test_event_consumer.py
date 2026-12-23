@@ -327,6 +327,21 @@ def test_kill_mid_batch_then_restart_loses_nothing_and_duplicates_nothing(world)
     assert len(world.events_repo.rows) == 5
 
 
+def test_entry_that_crashes_the_consumer_every_time_ends_in_the_dlq(world):
+    """Poison message: kills the process on every delivery; restarts re-read it (own pending, which
+    counts as a delivery) until the count exceeds the limit, then it is dead-lettered unprocessed."""
+    world.publish()
+    world.telegram.fail = lambda: Crash()
+    for _ in range(3):
+        c = world.consumer("worker-1", max_deliveries=3)
+        with pytest.raises(Crash):
+            c.step()
+    c = world.consumer("worker-1", max_deliveries=3)
+    c.step()
+    assert c.counts["dlq"] == 1 and world.pending() == 0
+    assert [s[0] for s in world.sent] == ["gmail"]     # gmail went out on the first delivery only
+
+
 def test_entries_of_a_dead_consumer_are_claimed_by_another(world):
     c = world.consumer("alive", min_idle_ms=300)
     events = [world.publish() for _ in range(3)]
