@@ -121,7 +121,12 @@ def fmt(v, nd=1, dash="-"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scenario", required=True, choices=sorted(SCENARIOS))
+    ap.add_argument("--scenario", choices=sorted(SCENARIOS), help="S0-S4; or give --cameras / --viewers-per-cam / --ai")
+    ap.add_argument("--cameras", type=int, help="override the scenario's camera count (P4-3 sweeps)")
+    ap.add_argument("--viewers-per-cam", type=int, help="override the scenario's MJPEG viewers per camera")
+    ap.add_argument("--ai", choices=["on", "off"], help="override the scenario's AI flag")
+    ap.add_argument("--label", help="name of the run in the output (default: the scenario)")
+    ap.add_argument("--event-log", help="offline server: JSON-lines log of events and stub sends (event_latency.py)")
     ap.add_argument("--duration", type=float, default=60, help="measurement window in seconds")
     ap.add_argument("--warmup", type=float, default=10, help="seconds of traffic before measuring")
     ap.add_argument("--video", default=os.environ.get("BENCH_VIDEO"), help="source video (or $BENCH_VIDEO)")
@@ -146,13 +151,22 @@ def main():
     if not args.video:
         sys.exit("--video (or $BENCH_VIDEO) is required")
 
-    n_cam, viewers_per_cam, ai = SCENARIOS[args.scenario]
+    n_cam, viewers_per_cam, ai = SCENARIOS[args.scenario or "S3"]
+    if not args.scenario and (args.cameras is None or args.viewers_per_cam is None or not args.ai):
+        sys.exit("give --scenario, or all of --cameras, --viewers-per-cam and --ai")
+    if args.cameras is not None:
+        n_cam = args.cameras
+    if args.viewers_per_cam is not None:
+        viewers_per_cam = args.viewers_per_cam
+    if args.ai:
+        ai = args.ai == "on"
+    label = args.label or args.scenario or f"{n_cam}cam-{viewers_per_cam}v"
     base = args.server_url or f"http://127.0.0.1:{args.port}"
     ws_base = base.replace("http://", "ws://").replace("https://", "wss://")
     if args.camera_ids:
         cam_ids = args.camera_ids.split(",")[:n_cam]
         if len(cam_ids) < n_cam:
-            sys.exit(f"--camera-ids needs {n_cam} id(s) for {args.scenario}")
+            sys.exit(f"--camera-ids needs {n_cam} id(s) for {label}")
     else:
         cam_ids = [bench_camera_id(i + 1) for i in range(n_cam)]
     tmp = Path(tempfile.mkdtemp(prefix="bench-run-"))
@@ -160,6 +174,7 @@ def main():
     server_proc = None
     py = sys.executable
 
+    bg_before = psutil.cpu_percent(interval=5)   # machine load before this run starts anything
     try:
         if not args.server_url:
             server_proc = subprocess.Popen(
@@ -167,6 +182,7 @@ def main():
                  "--port", str(args.port), "--device-token", args.device_token,
                  "--jwt-secret", args.jwt_secret,
                  *(["--face", args.face] if args.face else []),
+                 *(["--event-log", args.event_log] if args.event_log else []),
                  *(["--gallery", args.gallery] if args.gallery else [])],
                 cwd=REPO / "CameraServer")
             procs.append(server_proc)
@@ -212,9 +228,11 @@ def main():
         sampled = process_tree(pid) if pid else []
         for q in sampled:
             q.cpu_percent(None)
-        cpu_samples, rss_samples, api_ms = [], [], []
+        cpu_samples, rss_samples, api_ms, sys_samples = [], [], [], []
+        psutil.cpu_percent(None)
         while time.monotonic() - t0 < args.duration - 3:
             time.sleep(1)
+            sys_samples.append(psutil.cpu_percent(None))
             if sampled:
                 cpu_samples.append(sum(q.cpu_percent(None) for q in sampled))
                 rss_samples.append(sum(q.memory_info().rss for q in sampled) / 2**20)
@@ -272,6 +290,8 @@ def main():
         notes = [f"{args.duration:.0f} s, {n_cam} cam, {viewers_per_cam * n_cam} viewer, AI {'on' if ai else 'off'}"
                  + ("" if not ai else f", face {'on' if face_on else 'off'}")
                  + (f", gallery {Path(args.gallery).name}" if args.gallery else "")]
+        sys_cpu = sum(sys_samples) / len(sys_samples) if sys_samples else None
+        notes.append(f"machine CPU before the run {bg_before:.0f} %, during {fmt(sys_cpu, 0)} % of 100")
         notes.append(f"decode p50 {fmt(ms(dec50), 2)} ms")
         notes.append(f"encode_mjpeg p50/p95 {fmt(ms(enc50))}/{fmt(ms(enc95))} ms, "
                      f"{n_enc:.0f} encodes / {sum(processed):.0f} frames processed")
@@ -303,14 +323,20 @@ def main():
             notes.append(f"GET /openapi.json p50/max {percentile(api_ms, 0.5):.0f}/{max(api_ms):.0f} ms")
 
         latency = (f"{fmt(sum(lat50)/len(lat50), 0)} / {fmt(sum(lat95)/len(lat95), 0)} ms" if lat50 else "-")
-        row = (f"| {date.today().isoformat()} | {git_rev()} | {args.scenario} | {fps_cam:.1f} | {inference} | "
+        row = (f"| {date.today().isoformat()} | {git_rev()} | {label} | {fps_cam:.1f} | {inference} | "
                f"{fmt(cpu, 0)} | {fmt(rss, 0)} | {fmt(sum(cam_in) / len(cam_in) if cam_in else None, 2)} Mbit/s | "
                f"{latency} | {'; '.join(notes)} |")
         print()
         print(row)
         if args.json:
             Path(args.json).write_text(json.dumps({
-                "scenario": args.scenario, "row": row, "window_s": window, "cpu_samples": cpu_samples,
+                "scenario": label, "row": row, "window_s": window, "cpu_samples": cpu_samples,
+                "cpu_mean": cpu, "rss_peak_mb": rss, "fps_per_cam": fps_cam, "detect_p50_ms": ms(det50),
+                "detect_p95_ms": ms(det95), "latency_p50_ms": (sum(lat50) / len(lat50) if lat50 else None),
+                "latency_p95_ms": (sum(lat95) / len(lat95) if lat95 else None),
+                "ingest_mbit_s": (sum(cam_in) / len(cam_in) if cam_in else None),
+                "machine_cpu_before": bg_before, "machine_cpu_during": sys_cpu,
+                "cameras_n": n_cam, "viewers_per_cam": viewers_per_cam, "ai": ai,
                 "rss_samples": rss_samples, "cameras": cam_json, "viewers": views}, indent=2))
     finally:
         for p in reversed(procs):

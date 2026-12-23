@@ -140,6 +140,7 @@ async function main() {
   const containers = args.containers ? args.containers.split(",").filter(Boolean) : [];
   const cpuSamples = [];
   const t0 = Date.now();
+  console.error(`[window] start ${t0}`);   // P4-3: run_stack_bench.py aligns its samplers with the window
   let sampling = containers.length > 0;
   const sampler = (async () => {
     while (sampling && Date.now() - t0 < args.duration * 1000) {
@@ -150,6 +151,8 @@ async function main() {
   await new Promise((r) => setTimeout(r, args.duration * 1000));
   sampling = false;
   await sampler;
+  const t1 = Date.now();
+  console.error(`[window] end ${t1}`);
 
   const results = await Promise.all(pages.map((p) => p.evaluate(() => {
     const b = window.__bench;
@@ -175,6 +178,8 @@ async function main() {
   const summary = {
     viewers: args.viewers,
     duration_s: args.duration,
+    window_start_ms: t0,
+    window_end_ms: t1,
     only: args.only || null,
     transports: results.map((r) => r.state?.transport ?? null),
     statuses: results.map((r) => r.state?.status ?? null),

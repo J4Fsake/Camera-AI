@@ -61,6 +61,8 @@ def main() -> None:
                     help="JSON list of zone rows, re-read on every lookup (overrides the default zone)")
     ap.add_argument("--redis-url", default=None, help="REDIS_URL: publish control messages to the AI worker")
     ap.add_argument("--data-dir", default=None, help="recordings / snapshots go here (default: temp dir)")
+    ap.add_argument("--event-log", default=None,
+                    help="JSON-lines file: one line per stored event and per stub send (event_latency.py)")
     args = ap.parse_args()
 
     data_dir = Path(args.data_dir) if args.data_dir else Path(tempfile.mkdtemp(prefix="camera-bench-"))
@@ -81,7 +83,7 @@ def main() -> None:
     ai = args.ai == "on"
     face = ai if args.face is None else args.face == "on"
     install_stubs(device_token=args.device_token, ai=ai, face=face, no_zone=args.no_zone,
-                  zones_file=args.zones_file)
+                  zones_file=args.zones_file, event_log=args.event_log)
 
     import uvicorn
     import app.main  # noqa: F401  (builds the singletons after the stubs are in place)
