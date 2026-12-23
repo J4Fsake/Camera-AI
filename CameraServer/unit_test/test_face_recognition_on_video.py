@@ -2,16 +2,19 @@ import cv2
 import numpy as np
 import sys
 import os
+from pathlib import Path
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# CameraServer/ — paths below do not depend on the current working directory.
+BASE_DIR = Path(__file__).resolve().parents[1]
+sys.path.append(str(BASE_DIR))
 
 from uniface import RetinaFace, ArcFace
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.detectors.yolo_detector import Yolo_Detect
-from app.core.config import KNOWN_FACE_EMBEDDINGS_PATH
+from app.core.config import KNOWN_FACE_EMBEDDINGS_PATH, settings
 
 
-models = Yolo_Detect(r"app\models\Yolo\best.onnx")
+models = Yolo_Detect(str(settings.yolo_model_path))
 
 # =========================
 # Utils

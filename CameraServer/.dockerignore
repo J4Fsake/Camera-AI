@@ -1,0 +1,14 @@
+# Secrets and runtime data never go into the image (storage/ is mounted as a volume).
+.env
+.env.*
+!.env.example
+storage/
+
+# Not needed at runtime
+unit_test/
+**/__pycache__/
+**/*.pyc
+app/models/MobileNet_SSD/*.pth
+app/models/Yolo/*.tflite
+Dockerfile
+.dockerignore

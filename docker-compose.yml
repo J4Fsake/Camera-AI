@@ -1,0 +1,23 @@
+# Local stack. Later phases add more services (e.g. Redis, MediaMTX, workers) to this file.
+#   docker compose up --build api
+services:
+  api:
+    build: ./CameraServer
+    image: camera-ai-api
+    ports:
+      - "8000:8000"
+    env_file:
+      # Same file as for a local run. Optional so the image can be built/started without it;
+      # without SUPABASE_URL / SUPABASE_KEY the app refuses to start.
+      - path: ./CameraServer/.env
+        required: false
+    environment:
+      # Container paths win over whatever the .env contains (it may hold Windows paths).
+      RECORDINGS_PATH: /app/storage/recordings
+      SAVED_IMAGES_PATH: /app/storage/saved_images
+      KNOWN_FACES_PATH: /app/storage/known_faces
+      KNOWN_FACE_EMBEDDINGS_PATH: /app/storage/known_face_embeddings
+      YOLO_MODEL_PATH: /app/app/models/Yolo/best.onnx
+    volumes:
+      - ./CameraServer/storage:/app/storage
+    restart: unless-stopped

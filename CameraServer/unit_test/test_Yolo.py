@@ -1,16 +1,18 @@
 import sys
 import cv2
-import os
+from pathlib import Path
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# CameraServer/ — paths below do not depend on the current working directory.
+BASE_DIR = Path(__file__).resolve().parents[1]
+sys.path.append(str(BASE_DIR))
 
 from app.ai.detectors.yolo_detector import Yolo_Detect
 from app.utils.frame_drawer import FrameDrawer
 
 drawer = FrameDrawer()
-model = Yolo_Detect(model_path=r"app\models\Yolo\best.onnx", confidence_threshold=0.4)
+model = Yolo_Detect(model_path=str(BASE_DIR / "app" / "models" / "Yolo" / "best.onnx"), confidence_threshold=0.4)
 
-img_path = r'unit_test\test_images\test.png'
+img_path = str(BASE_DIR / "unit_test" / "test_images" / "test.png")
 img = cv2.imread(img_path)
 
 results = model.detect(img)

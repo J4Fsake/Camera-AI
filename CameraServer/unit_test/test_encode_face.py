@@ -1,14 +1,17 @@
 import os
 import cv2
 import numpy as np
+from pathlib import Path
 from uniface import RetinaFace, ArcFace
 
 # ===== Init UniFace models =====
 detector = RetinaFace()
 recognizer = ArcFace()
 
-KNOWN_FACES_DIR = r"storage\known_faces\b457b16c-5bf8-4416-8a20-1650b989e0eb"
-OUTPUT_DIR = "known_embeddings"
+# CameraServer/ — paths below do not depend on the current working directory.
+BASE_DIR = Path(__file__).resolve().parents[1]
+KNOWN_FACES_DIR = str(BASE_DIR / "storage" / "known_faces" / "b457b16c-5bf8-4416-8a20-1650b989e0eb")
+OUTPUT_DIR = str(BASE_DIR / "known_embeddings")
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 

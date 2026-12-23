@@ -51,7 +51,8 @@ Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
 | ID | Mức | Vấn đề | Trạng thái |
 |---|---|---|---|
 | OPS-1 | 🟠 | Git pack nặng 1.7GB do commit mp4, npy, `.pth`, `.vs/`, `__pycache__`. Không có `.gitignore` ở root. | FIXED (P0-1) |
-| OPS-2 | 🟠 | Không có `requirements.txt`, Dockerfile, hay cấu hình typed. Đường dẫn model là kiểu Windows và tính theo cwd. | OPEN |
-| OPS-3 | 🟡 | Logging chỉ dùng `print` và `verbose`. Không có metrics hay healthcheck. | OPEN |
+| OPS-2 | 🟠 | Không có `requirements.txt`, Dockerfile, hay cấu hình typed. Đường dẫn model là kiểu Windows và tính theo cwd. | FIXED (P0-2) |
+| OPS-3 | 🟡 | Logging chỉ dùng `print` và `verbose`. Không có metrics hay healthcheck. | PARTIAL (P0-2: logging; metrics/healthcheck → P0-6) |
 | OPS-4 | 🟡 | `unit_test/` là script chạy tay. Không có pytest, CI, hay load test. | OPEN |
-| OPS-5 | ⚪ | Code chết: `mobilenet_detector`, `twilio`/SMS chưa nối vào đâu, `Website/package-lock.json` thừa. | OPEN |
+| OPS-5 | ⚪ | Code chết: `mobilenet_detector`, `twilio`/SMS chưa nối vào đâu, `Website/package-lock.json` thừa. | FIXED (P0-2) |
+| OPS-6 | 🟠 | Ghi video dùng FourCC `avc1`, nhưng wheel `opencv-python` trên Linux không có encoder H.264: trong Docker `cv2.VideoWriter` không mở được (log `Could not open codec h264_v4l2m2m`), `write()` im lặng bỏ frame, nên **không có recording** khi chạy bằng `docker compose` (Windows dùng OpenH264 nên vẫn chạy). `mp4v` thì mở được. Phát hiện khi làm P0-2. Vị trí: `services/streamming_service.py` `_init_writer`. | OPEN |

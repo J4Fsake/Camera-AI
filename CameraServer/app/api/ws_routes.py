@@ -1,7 +1,10 @@
 import cv2
 import json
+import logging
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Websocket"])
 
@@ -10,13 +13,11 @@ router = APIRouter(tags=["Websocket"])
 async def ws_camera_endpoint(websocket: WebSocket, camera_id: str):
     app = websocket.app
     camera_manager = app.state.camera_manager
-    verbose = app.state.verbose
 
     await websocket.accept()
     recorder = camera_manager.get_or_create(camera_id)
-    
-    if verbose:
-        print(f"[WS] Camera connected: {camera_id}")
+
+    logger.info("Camera connected: %s", camera_id)
 
     try:
         while True:
@@ -30,8 +31,7 @@ async def ws_camera_endpoint(websocket: WebSocket, camera_id: str):
                         if frame is not None:
                             recorder.push_frame(frame)
                     except Exception as e:
-                        if verbose:
-                            print(f"[WS:{camera_id}] decode error: {e}")
+                        logger.warning("Camera %s: frame decode error: %s", camera_id, e)
                 elif "text" in msg and msg["text"] is not None:
                     try:
                         data = json.loads(msg["text"])
@@ -42,11 +42,8 @@ async def ws_camera_endpoint(websocket: WebSocket, camera_id: str):
             elif msg.get("type") == "websocket.disconnect":
                 break
     except WebSocketDisconnect:
-        if verbose:
-            print(f"[WS] Camera websocket disconnect: {camera_id}")
+        logger.info("Camera websocket disconnect: %s", camera_id)
     except Exception as e:
-        if verbose:
-            print(f"[WS] Camera {camera_id} exception: {e}")
+        logger.exception("Camera %s websocket error: %s", camera_id, e)
     finally:
-        if verbose:
-            print(f"[WS] Camera disconnected: {camera_id}")
+        logger.info("Camera disconnected: %s", camera_id)

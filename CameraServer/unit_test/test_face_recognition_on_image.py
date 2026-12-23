@@ -2,8 +2,11 @@ import cv2
 import numpy as np
 import sys
 import os
+from pathlib import Path
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# CameraServer/ — paths below do not depend on the current working directory.
+BASE_DIR = Path(__file__).resolve().parents[1]
+sys.path.append(str(BASE_DIR))
 
 from uniface import RetinaFace, ArcFace
 from app.utils.frame_drawer import FrameDrawer
@@ -57,7 +60,7 @@ print(f"[INFO] Loaded {len(known_faces)} face embeddings")
 # =========================
 # Read image
 # =========================
-image_path = r'unit_test\test_images\HaHuuThang.jpg'
+image_path = str(BASE_DIR / "unit_test" / "test_images" / "HaHuuThang.jpg")
 img = cv2.imread(image_path)
 
 faces = detector.detect(img)

@@ -1,13 +1,14 @@
 import os
 import cv2
 import json
+import logging
 import time
 import threading
 from datetime import datetime
 from queue import Queue, Empty
 
 
-from app.core.config import RECORDINGS_PATH
+from app.core.config import RECORDINGS_PATH, settings
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.uniface_recognizer import FaceRecognizer
 
@@ -21,10 +22,12 @@ from app.services.notification_service import NotificationService
 from app.database.repositories.camera_repository import CameraRepository
 from app.database.repositories.notification_account_repository import NotificationAccountRepository
 
+logger = logging.getLogger(__name__)
+
 
 class StreamRecorder:
     def __init__(self, camera_id: str,
-                 frame_skip=5, rotate_seconds=60, fixed_fps=15, verbose=True):
+                 frame_skip=5, rotate_seconds=60, fixed_fps=15):
 
         self.camera_id = camera_id
         self.user_id = CameraRepository.get_user_id(camera_id)
@@ -37,7 +40,7 @@ class StreamRecorder:
         # -----------------------------
         # Models + Tracker + Intrusion
         # -----------------------------
-        self.model = Yolo_Detect(r"app\models\Yolo\best.onnx")
+        self.model = Yolo_Detect(str(settings.yolo_model_path))
         self.tracker = DeepSortWrapper()
         self.intrusion_mgr = IntrusionManager(hold_seconds=2.0)
         self.drawer = FrameDrawer()
@@ -89,7 +92,6 @@ class StreamRecorder:
         self.out = None
         self.current_meta = None
         self.current_date_dir = None
-        self.verbose = verbose
 
         # -----------------------------
         # FPS meter
@@ -402,8 +404,7 @@ class StreamRecorder:
         h, w = frame.shape[:2]
         self.out = cv2.VideoWriter(path, fourcc, self.fixed_fps, (w, h), True)
 
-        if self.verbose:
-            print(f"[{self.camera_id}] Recording started:", path)
+        logger.info("Camera %s: recording started: %s", self.camera_id, path)
 
         self.current_meta = {
             "start": datetime.now().strftime("%H:%M:%S"),

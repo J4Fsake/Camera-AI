@@ -10,7 +10,6 @@ from app.core.config import GMAIL, APP_PASSWORD, TELEGRAM_BOT_TOKEN
 class NotificationService:
     def __init__(self, notifcation_accounts, cooldown_seconds=10):
         self.notificator = Notification(
-            verbose=False,
             gmail_user=GMAIL,
             gmail_app_password=APP_PASSWORD,
             telegram_token=TELEGRAM_BOT_TOKEN

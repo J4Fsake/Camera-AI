@@ -28,7 +28,7 @@ Phase 0–1 sửa trên kiến trúc hiện tại (WS JPEG + MJPEG) để có s�
 |---|---|---|---|---|
 | **Phase 0 — Nền móng & bảo mật** |||||
 | P0-1 | Secrets & vệ sinh repo (.gitignore, gỡ khỏi git index, hướng dẫn rotate + purge history) | SEC-1, OPS-1 | — | DONE |
-| P0-2 | Dependencies, cấu hình typed, logging, đường dẫn đa nền tảng, Docker | OPS-2, OPS-3 (một phần), OPS-5 | P0-1 | TODO |
+| P0-2 | Dependencies, cấu hình typed, logging, đường dẫn đa nền tảng, Docker | OPS-2, OPS-3 (một phần), OPS-5 | P0-1 | DONE |
 | P0-3 | An toàn đường dẫn file cho mọi endpoint lưu trữ | SEC-2, BUG-11 | P0-2 | TODO |
 | P0-4 | Xác thực: Supabase JWT cho user, device token cho camera, token stream gắn camera | SEC-3, SEC-4, SEC-5, SEC-6, SEC-8 | P0-3 | TODO |
 | P0-5 | Chuyển thao tác admin sang Supabase Edge Function | SEC-7 | P0-4 | TODO |
@@ -72,3 +72,4 @@ P4-1 có thể làm xen kẽ bất cứ lúc nào sau P0-2. Các task sau đó v
 <!-- Mỗi dòng: YYYY-MM-DD · <ID> · <tóm tắt thay đổi> · <số liệu nếu có> -->
 - 2026-10-26 · INIT · Tạo CLAUDE.md, REVIEW.md, PLAN.md, prompts và slash commands.
 - 2026-12-22 · P0-1 · Root `.gitignore`, `CameraServer/.env.example`, `docs/SECURITY_CHECKLIST.md`; untracked `.env`, 31 `__pycache__`, `Clients/.vs`, `CameraServer/storage` (recordings, snapshots, known faces + embeddings) and `Clients/storage` videos (436 files, kept on disk); test_notifications reads recipients from env; model weights kept in git (option b). Rotate + history purge left to user · pack still 1.73 GiB until purge
+- 2026-12-23 · P0-2 · `requirements.txt` (pinned, Py 3.11, CPU torch) + `requirements-dev.txt`; typed `pydantic-settings` config (paths resolved from `CameraServer/`, legacy `.env` keys still accepted, `.env.example` renamed keys); `app/core/logging.py`, all `print`/`verbose` in `app/` → `logging`; `lifespan` instead of `on_event`; model/test paths via `settings`/`Path`; lazy `twilio` (dropped from requirements); deleted `Website/package-lock.json`; `CameraServer/Dockerfile` (python:3.11-slim, non-root, uniface weights pre-fetched) + `.dockerignore` + root `docker-compose.yml` (`api`); shared venv `C:/Users/n21dc/.venvs/camera-ai`. New: OPS-6 (no H.264 encoder in Linux/Docker → no recordings). Not verified: real Supabase / real camera (stubbed repos + synthetic WS frames used) · uv install of requirements-dev ≈ 41 s; server startup ≈ 6 s (local and container); image `camera-ai-api` 3.34 GB
