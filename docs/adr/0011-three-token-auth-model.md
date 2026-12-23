@@ -1,0 +1,21 @@
+# ADR 0011 — Mô hình xác thực ba loại: JWT người dùng, device token, stream token
+
+- **Trạng thái:** Chấp nhận (quyết định ở P0-4, mở rộng ở P2-1/P2-4/P2-5/P5-1, ghi lại ở P4-4, 2026-12-23)
+- **Bối cảnh:** Ban đầu không có xác thực nào (SEC-3): ai cũng đẩy được frame giả, bật/tắt AI, xoá video, và tạo recorder cho id tuỳ ý (DoS). "Camera password" do trình duyệt tự sinh rồi gửi lên (SEC-5). Ba loại chủ thể với ràng buộc khác nhau: **người dùng** (trình duyệt, có Supabase session), **camera** (thiết bị nhúng, không có tài khoản người dùng, kết nối dài hạn), và **trình phát** (`<video>`, `<img>`, WebSocket, MediaMTX không gắn được header `Authorization` tuỳ ý hoặc không có session).
+- **Quyết định:**
+  1. **Người dùng:** mọi REST route cần `Authorization: Bearer <Supabase access token>`. `SupabaseJWTVerifier` chọn khoá theo header trong một danh sách cho phép: HS256 → `SUPABASE_JWT_SECRET`; RS*/ES*/PS*/EdDSA → khoá có `kid` từ JWKS của Supabase (cache 10 phút); `none` và HS khác → 401. Kiểm `aud`, `iss`, `exp`, `sub`. Quyền theo camera: chủ (`cameras.user_id`) hoặc `user_roles.role='admin'`; camera lạ = 403. Test `test_route_inventory` làm hỏng build khi thêm route mà chưa khai báo xác thực.
+  2. **Camera (device token):** 32 byte ngẫu nhiên, trả về **một lần** (`POST /cameras/{id}/device-token`), DB chỉ giữ SHA-256 (`cameras.device_token_hash`). Dùng làm mật khẩu RTSP / Bearer WHIP, kiểm ở hook MediaMTX khi `publish`, không cache; ở `/ws_camera` kiểm trước `accept()`. Tạo lại token là thu hồi token cũ.
+  3. **Trình phát (stream / playback / snapshot token):** HMAC-SHA256 phi trạng thái với `STREAM_TOKEN_SECRET` (khác `SUPABASE_JWT_SECRET`), claim `aud` = phạm vi, `sub` = người dùng, `cam` = camera, `jti`. TTL: stream 60 s (chỉ cần còn sống lúc kết nối; kết nối đang mở không bị cắt khi token hết hạn), playback 15 phút (kiểm ở mỗi range request), snapshot 15 phút (chỉ cấp trong kết quả `/events/search`). Token gắn **một camera**: dùng cho camera khác → 403. Trình duyệt lấy token mới ở mỗi lần (re)connect.
+  4. **Hook MediaMTX** `POST /internal/mediamtx/auth` là điểm quyết định duy nhất cho mọi publish/read/playback/api/metrics; người gọi hook phải biết `MEDIAMTX_HOOK_SECRET` (Basic auth), nếu không chỉ mạng nội bộ được trả lời. Credential nội bộ (`MEDIAMTX_INTERNAL_*`) cho worker/playback proxy: đọc mọi camera, **không bao giờ publish**.
+  5. Backend → Supabase dùng service-role key (bỏ qua RLS), nên mỗi route phải tự kiểm quyền trước khi chạm vào camera; website chỉ dùng publishable key (RLS theo `auth.uid()`). Mọi thao tác admin (tạo/sửa user) đi qua Edge Function `admin-users`, không bao giờ từ trình duyệt (SEC-7).
+- **Phương án đã cân nhắc:**
+  - *Một loại JWT cho tất cả.* Camera không có tài khoản; token dài hạn nhúng trong `<img src>` hay URL WebSocket sẽ lộ qua log và lịch sử. Tách ra cho phép token trình phát sống rất ngắn và gắn camera.
+  - *Cookie phiên.* API là bearer-token thuần (CORS an toàn hơn, không CSRF) và MediaMTX/ffmpeg không dùng cookie.
+  - *Mutual TLS cho camera.* An toàn hơn nhưng quản lý chứng chỉ trên Raspberry Pi vượt phạm vi; token băm đủ cho LAN/TLS qua reverse proxy.
+  - *Lưu stream token trong DB/Redis để thu hồi tức thì.* Thêm một lần tra cứu mỗi request; chọn TTL ngắn thay cho thu hồi (đổi lại: token đã cấp vẫn dùng được tới khi hết hạn, `/close_stream` chỉ cắt viewer MJPEG của `jti` đó).
+- **Hệ quả:**
+  - Rò một stream token chỉ cho xem **một** camera trong ≤ 60 s kể từ lúc kết nối (kết nối đang mở vẫn sống tiếp, giống MJPEG).
+  - Token trong query string (`?token=`) có thể vào access log (SEC-9, còn mở: ngắn hạn, gắn camera; fallback `?token=` của device token ở `/ws_camera` nên tránh).
+  - Không có TLS trong uvicorn: production cần reverse proxy (Caddy) và URL `https://`/`wss://`; token đi trong header/query nên không được qua HTTP thường ngoài LAN (xem `docs/SECURITY_CHECKLIST.md`).
+  - `STREAM_TOKEN_SECRET` rỗng = ngẫu nhiên mỗi lần chạy process (token chết khi restart, và nhiều replica API sẽ không nhận token của nhau): phải đặt khi chạy nhiều bản API.
+- **Khi nào xem lại:** nhiều bản API (đặt chung secret, hoặc chuyển sang khoá bất đối xứng), cần thu hồi token tức thì, hoặc camera cần định danh mạnh hơn (mTLS).
