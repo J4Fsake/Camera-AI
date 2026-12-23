@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # CameraServer/ (this file is CameraServer/app/core/config.py)
@@ -31,9 +31,58 @@ class Settings(BaseSettings):
     supabase_url: str = Field(
         validation_alias=AliasChoices("SUPABASE_URL", "VITE_SUPABASE_URL"),
     )
-    # Anon key for now; P0-4 switches the backend to a service-role key.
+    # Publishable (anon) key. Only used as a fallback when SUPABASE_SERVICE_ROLE_KEY is not set.
     supabase_key: str = Field(
         validation_alias=AliasChoices("SUPABASE_KEY", "VITE_SUPABASE_PUBLISHABLE_KEY"),
+    )
+    # Service-role (secret) key: the backend reads cameras/zones/accounts of every user, so it must
+    # bypass RLS. Server-side only, never expose it to the website (no VITE_ prefix).
+    supabase_service_role_key: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("SUPABASE_SERVICE_ROLE_KEY"),
+    )
+
+    # ---- Auth (user JWT, stream tokens) ----
+    # Legacy HS256 JWT secret (Dashboard -> Project Settings -> JWT). Needed only if the project still
+    # signs access tokens with the shared secret; asymmetric (RS256/ES256) tokens are verified with
+    # the project's JWKS and need no secret.
+    supabase_jwt_secret: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("SUPABASE_JWT_SECRET"),
+    )
+    # Defaults derived from SUPABASE_URL: <url>/auth/v1 and <url>/auth/v1/.well-known/jwks.json
+    supabase_jwt_issuer: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("SUPABASE_JWT_ISSUER"),
+    )
+    supabase_jwks_url: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("SUPABASE_JWKS_URL"),
+    )
+    supabase_jwt_audience: str = Field(
+        default="authenticated",
+        validation_alias=AliasChoices("SUPABASE_JWT_AUDIENCE"),
+    )
+    # HMAC key for the short-lived stream/playback tokens (>= 32 chars). Empty = random per process,
+    # which is fine for one uvicorn worker but invalidates tokens on restart.
+    stream_token_secret: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("STREAM_TOKEN_SECRET"),
+    )
+    # Live view: the token only has to survive until the <img> connects.
+    stream_token_ttl_seconds: int = Field(
+        default=60, ge=5, le=3600,
+        validation_alias=AliasChoices("STREAM_TOKEN_TTL_SECONDS"),
+    )
+    # Recorded video: the <video> element re-requests ranges while seeking, so this lives longer.
+    playback_token_ttl_seconds: int = Field(
+        default=900, ge=30, le=86400,
+        validation_alias=AliasChoices("PLAYBACK_TOKEN_TTL_SECONDS"),
+    )
+    # How long camera owner / admin role lookups are cached.
+    auth_cache_ttl_seconds: float = Field(
+        default=30.0, ge=0, le=3600,
+        validation_alias=AliasChoices("AUTH_CACHE_TTL_SECONDS"),
     )
 
     # ---- Storage (data plane) ----
@@ -85,12 +134,17 @@ class Settings(BaseSettings):
     # ---- HTTP / logging ----
     # Comma-separated list, e.g. "http://localhost:8080,https://dash.example.com".
     cors_origins: Annotated[list[str], NoDecode] = Field(
-        default=["*"],
+        default=["http://localhost:8080"],
         validation_alias=AliasChoices("CORS_ORIGINS"),
     )
     log_level: Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"] = Field(
         default="INFO",
         validation_alias=AliasChoices("LOG_LEVEL"),
+    )
+    # Serve /docs, /redoc and /openapi.json (unauthenticated). Turn off in production.
+    enable_docs: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("ENABLE_DOCS"),
     )
 
     @field_validator(
@@ -115,7 +169,17 @@ class Settings(BaseSettings):
             raise ValueError("must not be empty")
         return value
 
-    @field_validator("gmail_user", "gmail_app_password", "telegram_bot_token", "metrics_token")
+    @field_validator(
+        "gmail_user",
+        "gmail_app_password",
+        "telegram_bot_token",
+        "supabase_service_role_key",
+        "supabase_jwt_secret",
+        "supabase_jwt_issuer",
+        "supabase_jwks_url",
+        "stream_token_secret",
+        "metrics_token",
+    )
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
@@ -129,6 +193,33 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @field_validator("stream_token_secret")
+    @classmethod
+    def _long_enough(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and len(value) < 32:
+            raise ValueError("must be at least 32 characters (e.g. python -c \"import secrets; print(secrets.token_urlsafe(48))\")")
+        return value
+
+    @model_validator(mode="after")
+    def _distinct_secrets(self):
+        # A stream token must never be a valid user JWT (or the other way round).
+        if self.stream_token_secret and self.stream_token_secret == self.supabase_jwt_secret:
+            raise ValueError("STREAM_TOKEN_SECRET must differ from SUPABASE_JWT_SECRET")
+        return self
+
+    @property
+    def jwt_issuer(self) -> str:
+        return self.supabase_jwt_issuer or f"{self.supabase_url.rstrip('/')}/auth/v1"
+
+    @property
+    def jwks_url(self) -> str:
+        return self.supabase_jwks_url or f"{self.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+
+    @property
+    def backend_supabase_key(self) -> str:
+        """Key the server uses for Supabase: service role if configured, else the anon key."""
+        return self.supabase_service_role_key or self.supabase_key
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -148,7 +239,7 @@ settings = get_settings()
 # New code should use `settings` instead.
 # ------------------------------------------------------------------
 SUPABASE_URL = settings.supabase_url
-SUPABASE_KEY = settings.supabase_key
+SUPABASE_KEY = settings.supabase_key  # anon key; the server client uses settings.backend_supabase_key
 
 RECORDINGS_PATH = str(settings.recordings_path)
 SAVED_IMAGES_PATH = str(settings.saved_images_path)

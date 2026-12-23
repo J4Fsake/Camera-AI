@@ -1,5 +1,9 @@
 """Simulate N cameras pushing JPEG frames over WebSocket (same protocol as Clients/camera*.py).
 
+Every camera authenticates with ``Authorization: Bearer <device token>`` (--token, env
+CAMERA_DEVICE_TOKEN; the offline server accepts "bench-device-token" for every camera). Default ids
+are bench_common.bench_camera_id(1..N); pass --camera-ids for real cameras (one token for all of them).
+
 Frames come from a video file, resized to --size, looped, with a timestamp burned in (see
 bench_common.burn_stamp) so sim_viewers.py can measure end-to-end latency. Pacing uses absolute
 deadlines (no fixed sleep), so the send rate stays at --fps even when encoding takes time.
@@ -11,13 +15,14 @@ deadlines (no fixed sleep), so the send rate stays at --fps even when encoding t
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 
 import cv2
 import websockets
 
-from bench_common import burn_stamp, now_ms32
+from bench_common import DEFAULT_DEVICE_TOKEN, bench_camera_id, burn_stamp, now_ms32
 
 
 def load_frames(video: str, size, fps: float, start_sec: float, max_frames: int):
@@ -44,15 +49,15 @@ def load_frames(video: str, size, fps: float, start_sec: float, max_frames: int)
     return frames
 
 
-async def run_camera(idx, camera_id, url, frames, fps, quality, deadline, stats):
+async def run_camera(idx, camera_id, url, token, frames, fps, quality, deadline, stats):
     st = stats[camera_id] = {"sent": 0, "bytes": 0, "late_frames": 0, "reconnects": 0, "first_t": None}
     period = 1.0 / fps
     offset = (idx * len(frames)) // max(1, stats["_n"])  # de-correlate cameras
     i = offset
     while time.monotonic() < deadline:
         try:
-            async with websockets.connect(f"{url}/ws_camera/{camera_id}", max_size=None,
-                                          compression=None) as ws:
+            async with websockets.connect(f"{url}/ws_camera/{camera_id}", max_size=None, compression=None,
+                                          additional_headers={"Authorization": f"Bearer {token}"}) as ws:
                 next_t = time.monotonic()
                 while time.monotonic() < deadline:
                     frame = frames[i % len(frames)].copy()
@@ -73,6 +78,14 @@ async def run_camera(idx, camera_id, url, frames, fps, quality, deadline, stats)
                         if delay < -1.0:  # fell far behind (stall): resync instead of bursting
                             next_t = time.monotonic()
                 return
+        except websockets.exceptions.InvalidStatus as e:
+            if e.response.status_code in (401, 403):  # wrong token / unknown camera: retrying cannot help
+                st["auth_failed"] = True
+                print(f"[sim_cameras] {camera_id}: rejected (HTTP {e.response.status_code}), check --token",
+                      file=sys.stderr)
+                return
+            st["reconnects"] += 1
+            await asyncio.sleep(1)
         except Exception as e:  # server not up yet / dropped: retry
             st["reconnects"] += 1
             print(f"[sim_cameras] {camera_id}: {e!r}, retry in 1 s", file=sys.stderr)
@@ -85,7 +98,7 @@ async def main_async(args, frames):
     deadline = time.monotonic() + args.duration if args.duration > 0 else float("inf")
     t0 = time.monotonic()
     await asyncio.gather(*[
-        run_camera(i, cid, args.server, frames, args.fps, args.quality, deadline, stats)
+        run_camera(i, cid, args.server, args.token, frames, args.fps, args.quality, deadline, stats)
         for i, cid in enumerate(args.camera_ids)
     ])
     end = time.monotonic()
@@ -102,8 +115,9 @@ async def main_async(args, frames):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, default=1)
-    ap.add_argument("--camera-prefix", default="bench-cam")
-    ap.add_argument("--camera-ids", help="comma-separated ids (overrides --n/--camera-prefix)")
+    ap.add_argument("--camera-ids", help="comma-separated camera UUIDs (overrides --n)")
+    ap.add_argument("--token", default=os.environ.get("CAMERA_DEVICE_TOKEN", DEFAULT_DEVICE_TOKEN),
+                    help="device token (env CAMERA_DEVICE_TOKEN)")
     ap.add_argument("--video", required=True)
     ap.add_argument("--start-sec", type=float, default=50.0)
     ap.add_argument("--fps", type=float, default=15.0)
@@ -116,7 +130,7 @@ def main():
     args = ap.parse_args()
 
     args.camera_ids = (args.camera_ids.split(",") if args.camera_ids
-                       else [f"{args.camera_prefix}-{i + 1}" for i in range(args.n)])
+                       else [bench_camera_id(i + 1) for i in range(args.n)])
     w, h = (int(x) for x in args.size.lower().split("x"))
     frames = load_frames(args.video, (w, h), args.fps, args.start_sec, int(args.loop_seconds * args.fps))
     print(f"[sim_cameras] {len(args.camera_ids)} camera(s), {len(frames)} frames/loop, {w}x{h}@{args.fps}fps",

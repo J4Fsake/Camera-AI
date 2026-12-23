@@ -15,6 +15,8 @@ This repo is being refactored in planned, one-task-per-session steps:
 
 At the end of every task session: tick the task in `docs/PLAN.md`, add a line to its Changelog (date, task, what changed, measured numbers if any), and mark the REVIEW IDs it fixed as `FIXED (<task-id>)`. Don't start a second task in the same session unless asked.
 
+**Pending user steps from P0-4 (auth)** — until done, the server cannot see any Supabase rows and every request is 401/403: (1) apply `Website/pi-cam-dash/supabase/migrations/20261223090000_p0_4_camera_device_token.sql`; apply `…090100_p0_4_drop_camera_password.sql` only after the new website is deployed; (2) add `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` (only if the project still signs HS256), `STREAM_TOKEN_SECRET` and `CORS_ORIGINS` to `CameraServer/.env`; (3) create a device token per camera in the website and pass it to the client. Agents never run migrations against the real project.
+
 `CameraServer/.env` holds live credentials. It is git-ignored since P0-1, but old values remain in git history until the user completes `docs/SECURITY_CHECKLIST.md` (rotate, then purge). Do not print, cat, or copy its values; read key names only (`cut -d= -f1`). New keys go into `CameraServer/.env.example` too. Runtime data under `CameraServer/storage/` and `Clients/storage/` is ignored; only `.gitkeep` files are tracked.
 
 ## Repository layout
@@ -48,10 +50,12 @@ uvicorn app.main:app --app-dir CameraServer --host 0.0.0.0 --port 8000     # fro
 # Docker (CPU image; mounts CameraServer/storage, reads CameraServer/.env, container paths forced to /app/storage/...)
 docker compose up --build api
 
-# Camera simulators (camera UUIDs and ws://127.0.0.1:8000 are hardcoded at the top of each file)
-python Clients/camera1.py          # webcam index 1
-python Clients/camera2.py          # webcam index 0
-python Clients/camera1_video.py    # loops a video file; VIDEO_PATH is relative to cwd
+# Camera simulators: --server (default ws://127.0.0.1:8000, wss:// behind TLS), --camera-id <uuid>,
+# --token <device token> — or env CAMERA_SERVER / CAMERA_ID / CAMERA_DEVICE_TOKEN (prefer env for the token).
+# Device token: website → Dashboard → edit camera → "Tạo token thiết bị" (shown once). Shared code: Clients/camera_common.py
+python Clients/camera1.py --camera-id <uuid>            # webcam index 1 (--webcam N)
+python Clients/camera2.py --camera-id <uuid>            # webcam index 0
+python Clients/camera1_video.py --camera-id <uuid> --video storage/clip.mp4   # loops a file (path relative to cwd)
 
 # Metrics + load simulation (P0-6; details in tools/bench/README.md). pip install -r tools/bench/requirements.txt
 curl localhost:8000/metrics                                   # Prometheus text; METRICS_TOKEN (optional) = Bearer token
@@ -92,7 +96,14 @@ Metrics: `app/core/metrics.py` declares every Prometheus metric (labels only `ca
 
 Cross-thread state on the recorder (`person_detection_enabled`, `face_recognition_enabled`, `*_update_requested`, `recognizer`, `polygons`) is guarded by `state_lock`; route handlers flip flags and the worker applies them on its next frame.
 
-**Supabase is the control plane, local disk is the data plane.** Supabase tables (schema in `Website/pi-cam-dash/supabase/migrations/`, plus `cameras.person_detection_enabled/face_recognition_enabled` which exist only in `src/integrations/supabase/types.ts`): `cameras` (owner, `stream_url`, `password` hash, flags, `is_online`), `restricted_zones` (`polygon_points` normalized 0–1, scaled to frame size at runtime), `notification_accounts` (`type` gmail|telegram|sms, `value`), `profiles`, `user_roles`, `messages`. All tables have RLS by `auth.uid()`. Repositories in `app/database/repositories/` are thin static wrappers over the supabase-py client.
+**Auth model (P0-4)** — three identities, code in `app/core/auth.py` + `app/core/tokens.py`:
+- *User*: every REST route needs `Authorization: Bearer <Supabase access token>`. `SupabaseJWTVerifier` picks the key from the token header against an allow-list: `HS256` → `SUPABASE_JWT_SECRET`; `RS*/ES*/PS*/EdDSA` → key with that `kid` from `<SUPABASE_URL>/auth/v1/.well-known/jwks.json` (cached 10 min); `none`, other HS algs, `oct` JWKs → 401. Checks `aud=authenticated`, `iss=<url>/auth/v1`, `exp`, `sub`. Dependencies: `current_user`; `camera_owner` for `{camera_id}` path routes; `camera_guard` → `guard.check(data.camera_id)` for body/form routes (owner = `cameras.user_id`, or `user_roles.role='admin'`; lookups cached `AUTH_CACHE_TTL_SECONDS`; unknown camera = 403). Public: `/healthz`, docs (`ENABLE_DOCS`), `/metrics` (own token). `tests/test_auth.py::test_route_inventory` fails when a route is added — authenticate it, then update the list.
+- *Viewer*: `<img>`/`<video>` cannot send headers → `POST /cameras/{id}/stream-token` (60 s, checked when `/video_stream` connects) / `playback-token` (15 min, checked on every `/play_video` range request). Stateless HS256 with `STREAM_TOKEN_SECRET` (random per process if unset), claims `aud`=scope, `sub`, `cam`, `jti`; wrong camera → 403, bad/expired → 401. `/close_stream` (JWT + own token, may be expired) stops viewers with that `jti` via `ViewerRegistry`.
+- *Device*: `POST /cameras/{id}/device-token` (owner) returns a random 32-byte token once; `cameras.device_token_hash` keeps its SHA-256. `/ws_camera/{id}` reads `Authorization: Bearer` (fallback `?token=`, see SEC-9) and checks it **before** `accept()`; failure → close 4401 (uvicorn sends HTTP 403 on the wire) and no recorder is created. Rotation does not drop an open connection.
+- *Backend → Supabase* uses `SUPABASE_SERVICE_ROLE_KEY` (bypasses RLS; falls back to the anon key with a warning). Routes must check ownership before touching a camera.
+- TLS is not terminated by uvicorn: in production put a reverse proxy (Caddy, planned in P2) in front and use `https://`/`wss://` URLs in `cameras.stream_url` and `--server`; tokens travel in headers/query and must not cross plain HTTP outside a LAN.
+
+**Supabase is the control plane, local disk is the data plane.** Supabase tables (schema in `Website/pi-cam-dash/supabase/migrations/`, plus `cameras.person_detection_enabled/face_recognition_enabled` which exist only in `src/integrations/supabase/types.ts`): `cameras` (owner, `stream_url`, `device_token_hash`, flags, `is_online`; `password` is dropped by the P0-4 migration), `restricted_zones` (`polygon_points` normalized 0–1, scaled to frame size at runtime), `notification_accounts` (`type` gmail|telegram|sms, `value`), `profiles`, `user_roles`, `messages`. All tables have RLS by `auth.uid()`. Repositories in `app/database/repositories/` are thin static wrappers over the supabase-py client.
 
 Disk layout under the paths configured in `.env` (`CameraServer/storage/` in dev):
 - `recordings/<camera_id>/<YYYY-MM-DD>/record_HHMMSS.mp4` + `meta.json` (`[{start,end,file}]`, entries with `end=null` are hidden by the API)
@@ -101,13 +112,13 @@ Disk layout under the paths configured in `.env` (`CameraServer/storage/` in dev
 
 **Path safety (P0-3).** Every storage route builds paths only via `app/core/storage.py`: validate each user-supplied part (`validate_camera_id` = UUID, `validate_day`, `validate_video_filename`, `validate_image_name`, `validate_album_name`) and join with `safe_join(root, ...)`, inside `with bad_request_on_invalid_path():` so violations become HTTP 400. Never `os.path.join` request input directly. `/play_video` takes `filename=<YYYY-MM-DD>/record_HHMMSS.mp4`. Known-face uploads are renamed server-side (sanitized stem, extension from magic bytes, ≤20 files × 5 MB). Zip downloads are per-request temp files outside storage. Tests: `pytest CameraServer/tests/test_storage.py` (dummy env from `tests/conftest.py`, temp dirs for storage).
 
-**Website ↔ server contract.** `cameras.stream_url` stores the server *base URL*; pages call server endpoints directly from the browser (`${stream_url}/video_days`, `/update_zone`, `/cameras/{id}/features/...`, etc.). VideoPlayback strips `/stream...` from it, other pages don't — keep URL handling consistent when touching it. Live view flow (`CameraView.tsx`): browser generates a random password, writes its SHA-256 into `cameras.password`, POSTs the plaintext to `/auth_video`, gets a one-off token, then uses `/video_stream?token=…&camera_id=…` as an `<img src>`; `/close_stream` on leave. Feature toggles call the server endpoint and also persist to Supabase on save; the server only reads the DB flags when a recorder is created.
+**Website ↔ server contract.** `cameras.stream_url` stores the server *base URL*. All browser → server calls go through `src/lib/api.ts`: `serverBaseUrl()` (one rule: drop a legacy `/stream…`/`/video_stream…` path, query and trailing `/`, keep a proxy base path), `apiFetch`/`apiPost` (attach `Authorization: Bearer` from `supabase.auth.getSession()`, throw `ApiError` on non-2xx), `getStreamUrl`/`closeStream`, `getPlaybackToken`/`playVideoUrl`, `createDeviceToken`. Never call `fetch(stream_url…)` directly. Live view (`CameraView.tsx`): `getStreamUrl` → `<img src>`; the zone editor fetches its own fresh URL; `closeStream` on leave/unmount; each tab has its own token. Zip downloads (images, known faces) go through `apiFetch`; recorded video uses a playback token in the `<video src>` query. Feature toggles call the server endpoint and also persist to Supabase on save; the server only reads the DB flags when a recorder is created.
 
 `src/integrations/supabase/client.ts` and `types.ts` are generated by Lovable/Supabase; `src/components/ui/` is shadcn — regenerate rather than hand-edit.
 
 ## Known problems
 
-Many endpoints are unauthenticated; MJPEG streaming busy-loops on the event loop; recordings get the wrong playback speed and the last segment is corrupted on disconnect; Profile calls a nonexistent `/update_noti_accounts`. Full list with file:line references is in `docs/REVIEW.md` — check it before "fixing" something that a later plan task already redesigns.
+MJPEG streaming busy-loops on the event loop; recordings get the wrong playback speed and the last segment is corrupted on disconnect; Profile calls a nonexistent `/update_noti_accounts`. Full list with file:line references is in `docs/REVIEW.md` — check it before "fixing" something that a later plan task already redesigns.
 
 ## CI
 

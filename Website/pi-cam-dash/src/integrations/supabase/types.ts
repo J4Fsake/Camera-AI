@@ -17,12 +17,13 @@ export type Database = {
       cameras: {
         Row: {
           created_at: string | null;
+          device_token_created_at: string | null;
+          device_token_hash: string | null;
           face_recognition_enabled: boolean | null;
           id: string;
           is_online: boolean | null;
           location: string | null;
           name: string;
-          password: string | null;
           person_detection_enabled: boolean | null;
           stream_url: string;
           updated_at: string | null;
@@ -30,12 +31,13 @@ export type Database = {
         };
         Insert: {
           created_at?: string | null;
+          device_token_created_at?: string | null;
+          device_token_hash?: string | null;
           face_recognition_enabled?: boolean | null;
           id?: string;
           is_online?: boolean | null;
           location?: string | null;
           name: string;
-          password?: string | null;
           person_detection_enabled?: boolean | null;
           stream_url: string;
           updated_at?: string | null;
@@ -43,12 +45,13 @@ export type Database = {
         };
         Update: {
           created_at?: string | null;
+          device_token_created_at?: string | null;
+          device_token_hash?: string | null;
           face_recognition_enabled?: boolean | null;
           id?: string;
           is_online?: boolean | null;
           location?: string | null;
           name?: string;
-          password?: string | null;
           person_detection_enabled?: boolean | null;
           stream_url?: string;
           updated_at?: string | null;

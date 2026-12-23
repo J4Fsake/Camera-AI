@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { apiPost } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -83,20 +84,9 @@ const Videos = () => {
     setVideoDays([]);
 
     try {
-      const baseUrl = camera.stream_url.replace(/\/stream.*$/, "");
-      const response = await fetch(`${baseUrl}/video_days`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ camera_id: camera.id }),
+      const data = await apiPost<{ days?: string[] }>(camera, "/video_days", {
+        camera_id: camera.id,
       });
-
-      if (!response.ok) {
-        throw new Error("Không thể lấy danh sách ngày có video");
-      }
-
-      const data = await response.json();
       setVideoDays(data.days || []);
     } catch (error: any) {
       toast({
@@ -114,21 +104,10 @@ const Videos = () => {
 
     setDeleting(true);
     try {
-      const baseUrl = selectedCamera.stream_url.replace(/\/stream.*$/, "");
-      const response = await fetch(`${baseUrl}/videos/delete`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          camera_id: selectedCamera.id,
-          day: dayToDelete,
-        }),
+      await apiPost(selectedCamera, "/videos/delete", {
+        camera_id: selectedCamera.id,
+        day: dayToDelete,
       });
-
-      if (!response.ok) {
-        throw new Error("Không thể xóa video");
-      }
 
       // Remove day from list
       setVideoDays((prev) => prev.filter((d) => d !== dayToDelete));

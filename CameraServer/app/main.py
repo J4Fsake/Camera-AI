@@ -1,5 +1,4 @@
 import logging
-import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +10,8 @@ from app.core.logging import setup_logging
 setup_logging(settings.log_level)
 
 from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes  # noqa: E402
+from app.api.stream_routes import ViewerRegistry  # noqa: E402
+from app.core.auth import CameraAccessService  # noqa: E402
 from app.services.camera_service import CameraManager  # noqa: E402
 from app.services.restricted_zone_service import RestrictedZoneService  # noqa: E402
 from app.services.face_embedding_service import FaceEmbeddingService  # noqa: E402
@@ -27,10 +28,8 @@ camera_manager = CameraManager(zone_service, face_recognition_service)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.active_tokens = {}
-    app.state.active_tokens_lock = threading.Lock()
-    app.state.token_stop_events = {}
-    app.state.token_events_lock = threading.Lock()
+    app.state.viewer_registry = ViewerRegistry()
+    app.state.camera_access = CameraAccessService()
     app.state.restricted_zone_service = zone_service
     app.state.camera_manager = camera_manager
     app.state.face_embedding_service = face_embedding_service
@@ -39,14 +38,28 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Camera Streaming Server", lifespan=lifespan)
+_docs = settings.enable_docs
+app = FastAPI(
+    title="Camera Streaming Server",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 
+# Browsers authenticate with a bearer header (no cookies), so credentials stay off.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.get("/healthz", tags=["Health"])
+def healthz():
+    """Liveness probe. The only public route besides the docs."""
+    return {"status": "ok"}
 
 
 app.include_router(auth_routes.router)

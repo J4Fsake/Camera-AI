@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { apiPost, createDeviceToken } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -35,6 +36,8 @@ import {
   Menu,
   ChevronDown,
   ChevronUp,
+  KeyRound,
+  Copy,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import {
@@ -58,7 +61,6 @@ interface Camera {
   stream_url: string;
   location: string | null;
   is_online: boolean;
-  password: string | null;
   person_detection_enabled: boolean | null;
   face_recognition_enabled: boolean | null;
 }
@@ -76,12 +78,14 @@ const Dashboard = () => {
     name: "",
     stream_url: "",
     location: "",
-    password: "",
   });
   const [editCamera, setEditCamera] = useState<Camera | null>(null);
   const [aiConfigOpen, setAiConfigOpen] = useState(false);
   const [personDetectionEnabled, setPersonDetectionEnabled] = useState(false);
   const [faceRecognitionEnabled, setFaceRecognitionEnabled] = useState(false);
+  // Plaintext device token: shown once right after creation, never stored in the browser.
+  const [deviceToken, setDeviceToken] = useState<string | null>(null);
+  const [creatingDeviceToken, setCreatingDeviceToken] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -174,7 +178,7 @@ const Dashboard = () => {
       });
 
       setDialogOpen(false);
-      setNewCamera({ name: "", stream_url: "", location: "", password: "" });
+      setNewCamera({ name: "", stream_url: "", location: "" });
       fetchCameras();
     } catch (error: any) {
       toast({
@@ -242,7 +246,49 @@ const Dashboard = () => {
     }
   };
 
+  const handleCreateDeviceToken = async () => {
+    if (!editCamera) return;
+    if (
+      !window.confirm(
+        "Tạo token mới sẽ vô hiệu hoá token cũ (camera đang dùng token cũ sẽ không kết nối lại được). Tiếp tục?"
+      )
+    ) {
+      return;
+    }
+    setCreatingDeviceToken(true);
+    try {
+      setDeviceToken(await createDeviceToken(editCamera));
+      toast({
+        title: "Đã tạo token thiết bị",
+        description: "Sao chép token ngay: nó chỉ hiển thị một lần.",
+      });
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "Lỗi",
+        description: error.message || "Không thể tạo token thiết bị",
+      });
+    } finally {
+      setCreatingDeviceToken(false);
+    }
+  };
+
+  const handleCopyDeviceToken = async () => {
+    if (!deviceToken) return;
+    try {
+      await navigator.clipboard.writeText(deviceToken);
+      toast({ title: "Đã sao chép token" });
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "Lỗi",
+        description: "Không thể sao chép, hãy chọn và sao chép thủ công",
+      });
+    }
+  };
+
   const handleOpenEditDialog = (camera: Camera) => {
+    setDeviceToken(null);
     setEditCamera(camera);
     setPersonDetectionEnabled(camera.person_detection_enabled || false);
     setFaceRecognitionEnabled(camera.face_recognition_enabled || false);
@@ -254,26 +300,20 @@ const Dashboard = () => {
     if (!editCamera) return;
 
     try {
-      await fetch(
-        `${editCamera.stream_url}/cameras/${editCamera.id}/features/person-detection`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled }),
-        }
+      await apiPost(
+        editCamera,
+        `/cameras/${editCamera.id}/features/person-detection`,
+        { enabled }
       );
 
       setPersonDetectionEnabled(enabled);
 
       // If turning off person detection, also turn off face recognition
       if (!enabled && faceRecognitionEnabled) {
-        await fetch(
-          `${editCamera.stream_url}/cameras/${editCamera.id}/features/face-recognition`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ enabled: false }),
-          }
+        await apiPost(
+          editCamera,
+          `/cameras/${editCamera.id}/features/face-recognition`,
+          { enabled: false }
         );
         setFaceRecognitionEnabled(false);
       }
@@ -297,13 +337,10 @@ const Dashboard = () => {
     if (!editCamera) return;
 
     try {
-      await fetch(
-        `${editCamera.stream_url}/cameras/${editCamera.id}/features/face-recognition`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled }),
-        }
+      await apiPost(
+        editCamera,
+        `/cameras/${editCamera.id}/features/face-recognition`,
+        { enabled }
       );
 
       setFaceRecognitionEnabled(enabled);
@@ -434,7 +471,7 @@ const Dashboard = () => {
                     onChange={(e) =>
                       setNewCamera({ ...newCamera, stream_url: e.target.value })
                     }
-                    placeholder="http://192.168.1.100:8000/stream"
+                    placeholder="http://192.168.1.100:8000"
                     required
                   />
                 </div>
@@ -523,7 +560,13 @@ const Dashboard = () => {
         )}
       </main>
 
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+      <Dialog
+        open={editDialogOpen}
+        onOpenChange={(open) => {
+          setEditDialogOpen(open);
+          if (!open) setDeviceToken(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Chỉnh sửa Camera</DialogTitle>
@@ -553,7 +596,7 @@ const Dashboard = () => {
                   onChange={(e) =>
                     setEditCamera({ ...editCamera, stream_url: e.target.value })
                   }
-                  placeholder="http://192.168.1.100:8000/stream"
+                  placeholder="http://192.168.1.100:8000"
                   required
                 />
               </div>
@@ -617,6 +660,42 @@ const Dashboard = () => {
                 </div>
               </div>
 
+              <div className="space-y-2 pt-4 border-t">
+                <Label>Token thiết bị</Label>
+                <p className="text-xs text-muted-foreground">
+                  Camera dùng token này để gửi hình lên server (
+                  <code>--token</code> của client). Server chỉ lưu bản băm.
+                </p>
+                {deviceToken && (
+                  <div className="flex gap-2">
+                    <Input
+                      readOnly
+                      value={deviceToken}
+                      className="font-mono text-xs"
+                      onFocus={(e) => e.target.select()}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={handleCopyDeviceToken}
+                      title="Sao chép"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleCreateDeviceToken}
+                  disabled={creatingDeviceToken}
+                >
+                  <KeyRound className="h-4 w-4 mr-2" />
+                  {creatingDeviceToken ? "Đang tạo..." : "Tạo token thiết bị"}
+                </Button>
+              </div>
+
               <div className="flex gap-2">
                 <Button type="submit" className="flex-1">
                   Cập nhật
@@ -628,6 +707,7 @@ const Dashboard = () => {
                     setEditDialogOpen(false);
                     setEditCamera(null);
                     setAiConfigOpen(false);
+                    setDeviceToken(null);
                   }}
                 >
                   Hủy

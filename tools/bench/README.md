@@ -5,7 +5,7 @@ Results go into `docs/BENCHMARKS.md`.
 
 | Script | Purpose |
 |---|---|
-| `run_server_offline.py` | Starts the real server with Supabase and notification sending **stubbed** (no network, no `.env` values used). |
+| `run_server_offline.py` | Starts the real server with Supabase and notification sending **stubbed** (no network, no `.env` values used). Auth stays on with bench credentials (see below). |
 | `sim_cameras.py` | N cameras pushing JPEG frames over `/ws_camera/{id}` at an exact fps, looping a video, with a burned-in send timestamp. |
 | `sim_viewers.py` | M MJPEG viewers of one camera: raw fps, unique fps, Mbit/s and end-to-end latency (from the burned-in timestamp). |
 | `run_bench.py` | Runs scenario S1–S4 end to end and prints one markdown row for `docs/BENCHMARKS.md`. |
@@ -44,22 +44,44 @@ is not included in the server CPU figure but does share the cores.
 
 ```bash
 cd CameraServer
-python ../tools/bench/run_server_offline.py --ai on --port 8000     # password for every camera: "bench"
-python tools/bench/sim_cameras.py --n 4 --video v.mp4 --fps 15 --size 640x360 --server ws://127.0.0.1:8000 --duration 60
-python tools/bench/sim_viewers.py --m 5 --camera-id bench-cam-1 --server http://127.0.0.1:8000 --duration 30
+python ../tools/bench/run_server_offline.py --ai on --port 8000
+python ../tools/bench/sim_cameras.py --n 4 --video v.mp4 --fps 15 --size 640x360 --server ws://127.0.0.1:8000 --duration 60
+python ../tools/bench/sim_viewers.py --m 5 --camera-id 00000000-0000-4000-8000-000000000001 --server http://127.0.0.1:8000 --duration 30
 curl localhost:8000/metrics
 ```
 
-(`sim_*` use `bench-cam-1 … bench-cam-N` as camera ids.)
+Camera ids must be UUIDs (P0-4): `sim_*` use `00000000-0000-4000-8000-00000000000N` for bench camera N
+(`bench_common.bench_camera_id`). The offline server keeps auth **on** with bench-only credentials:
+
+* every camera id exists and is owned by `bench_common.BENCH_USER_ID`;
+* every camera accepts the device token `bench-device-token` (`--device-token`); `sim_cameras.py` sends
+  it as `Authorization: Bearer …` (default, or `--token` / env `CAMERA_DEVICE_TOKEN`);
+* user JWTs are HS256 with `bench_common.DEFAULT_JWT_SECRET` (`--jwt-secret`); `sim_viewers.py` mints one,
+  trades it for a stream token per viewer (`POST /cameras/{id}/stream-token`) and opens `/video_stream`.
 
 ## Against a real server
 
-`sim_viewers.py` logs in with `POST /auth_video {camera_id, password}`, so the camera must exist in the
-database and its `password` column must hold the SHA-256 of the password you pass with `--password`
-(this is how the website sets it, see `CameraView.tsx`). Point `run_bench.py` at it with
-`--server-url http://host:8000 [--server-pid PID] [--metrics-token T]`. Do **not** benchmark with a camera
-whose owner has notification accounts: intrusion events would send real emails/Telegram messages.
-Once P0-4 (auth) lands, document here how to create a test camera and token.
+Use a dedicated **test camera** whose owner has **no notification accounts** (intrusion events would
+send real emails/Telegram messages):
+
+1. In the website, log in as the test user, add a camera whose URL is the server base URL
+   (e.g. `http://host:8000`), and note its id (Supabase table `cameras`, or the `/camera/<id>` URL).
+2. Dashboard → edit the camera → **"Tạo token thiết bị"** → copy the device token (shown once; creating
+   a new one invalidates the old). This needs the P0-4 migration applied and
+   `SUPABASE_SERVICE_ROLE_KEY` set on the server.
+3. Get the user's access token: in the browser console on the website,
+   `JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith("-auth-token")))).access_token`
+   (valid ~1 h; it is the user's credential, do not share or commit it).
+4. Run:
+
+```bash
+export CAMERA_DEVICE_TOKEN=<device token> SUPABASE_ACCESS_TOKEN=<access token>
+python tools/bench/run_bench.py --scenario S2 --video v.mp4 --server-url http://host:8000 \
+    --camera-ids <camera uuid> [--server-pid PID] [--metrics-token T]
+```
+
+`sim_cameras.py` sends one device token for all its cameras, so against a real server use one camera
+per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces by hand).
 
 ## `/metrics`
 

@@ -20,6 +20,7 @@ import {
   Rewind,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { apiPost, getPlaybackToken, playVideoUrl } from "@/lib/api";
 
 interface VideoSegment {
   start: string;
@@ -52,39 +53,44 @@ const VideoPlayback = () => {
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [currentTimeInDay, setCurrentTimeInDay] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [baseUrl, setBaseUrl] = useState("");
+  // <video src> cannot send the bearer header: it uses a playback token (reused until near expiry).
+  const playbackTokenRef = useRef<{ token: string; expiresAt: number } | null>(
+    null
+  );
 
   useEffect(() => {
     if (!camera || !date) {
       navigate("/videos");
       return;
     }
-    const url = camera.stream_url.replace(/\/stream.*$/, "");
-    setBaseUrl(url);
-    fetchVideoSegments(url, date);
+    fetchVideoSegments(date);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, date]);
+
+  const playbackToken = async (): Promise<string> => {
+    const cached = playbackTokenRef.current;
+    if (cached && cached.expiresAt - Date.now() > 120_000) return cached.token;
+    const { token, expires_in } = await getPlaybackToken(camera);
+    playbackTokenRef.current = {
+      token,
+      expiresAt: Date.now() + expires_in * 1000,
+    };
+    return token;
+  };
 
   const timeToSeconds = (timeStr: string): number => {
     const [hours, minutes, seconds] = timeStr.split(":").map(Number);
     return hours * 3600 + minutes * 60 + seconds;
   };
 
-  const fetchVideoSegments = async (url: string, selectedDate: string) => {
+  const fetchVideoSegments = async (selectedDate: string) => {
     try {
       setLoading(true);
-      const response = await fetch(`${url}/video_day_detail`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ camera_id: camera.id, day: selectedDate }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Không thể lấy danh sách video");
-      }
-
-      const data = await response.json();
+      const data = await apiPost<{ segments?: any[] }>(
+        camera,
+        "/video_day_detail",
+        { camera_id: camera.id, day: selectedDate }
+      );
       const processedSegments: VideoSegment[] = (data.segments || []).map(
         (seg: any) => ({
           ...seg,
@@ -109,10 +115,25 @@ const VideoPlayback = () => {
   };
 
   useEffect(() => {
-    if (segments.length > 0 && baseUrl && videoRef.current) {
+    if (segments.length === 0 || !camera) return;
+    let cancelled = false;
+
+    const loadSegment = async () => {
+      let token: string;
+      try {
+        token = await playbackToken();
+      } catch (error: any) {
+        toast({
+          variant: "destructive",
+          title: "Lỗi",
+          description: error.message || "Không thể lấy quyền phát video",
+        });
+        return;
+      }
+      if (cancelled || !videoRef.current) return;
+
       const segment = segments[currentSegmentIndex];
-      const videoUrl = `${baseUrl}/play_video?camera_id=${camera.id}&filename=${date}/${segment.file}`;
-      console.log("Loading video:", videoUrl);
+      const videoUrl = playVideoUrl(camera, `${date}/${segment.file}`, token);
       videoRef.current.src = videoUrl;
       videoRef.current.load();
 
@@ -126,13 +147,22 @@ const VideoPlayback = () => {
       // Preload next video
       if (currentSegmentIndex + 1 < segments.length && nextVideoRef.current) {
         const nextSegment = segments[currentSegmentIndex + 1];
-        const nextVideoUrl = `${baseUrl}/play_video?camera_id=${camera.id}&filename=${date}/${nextSegment.file}`;
-        console.log("Preloading next video:", nextVideoUrl);
+        const nextVideoUrl = playVideoUrl(
+          camera,
+          `${date}/${nextSegment.file}`,
+          token
+        );
         nextVideoRef.current.src = nextVideoUrl;
         nextVideoRef.current.load();
       }
-    }
-  }, [currentSegmentIndex, segments, baseUrl, date]);
+    };
+
+    loadSegment();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSegmentIndex, segments, date]);
 
   const handlePlayPause = () => {
     if (videoRef.current) {
