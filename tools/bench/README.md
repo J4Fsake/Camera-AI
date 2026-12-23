@@ -15,6 +15,11 @@ Results go into `docs/BENCHMARKS.md`.
 | `live_latency.mjs` | P2-4: glass-to-glass latency of the website's live view (WebRTC / LL-HLS / MJPEG) in headless Edge/Chrome with N viewers, overlay messages per viewer, `docker stats` CPU of the server containers. Node: `npm ci` in this folder (playwright-core only, uses the installed browser). |
 | `run_consumer_offline.py` | P2-3: starts the event consumer (`python -m app.event_consumer`) with Supabase replaced by a SQLite file (same idempotency keys as the migrations) and stub senders that append one JSON line per send to `<sends>-<pid>.jsonl`; `--fail-telegram` (always HTTP 401), `--no-log-table` (migration missing). Nothing is sent. |
 | `consumer_e2e.py` | P2-3: publishes synthetic events to `events`, hard-kills (`--kill N`) / SIGTERMs (`--stop N`, compose backend) the consumer mid-stream, waits until nothing is pending, then counts sends per (event, channel, recipient): lost events, duplicates, DLQ entries. `--backend host` (subprocesses, `--consumers N`) or `compose` (the `event-consumer` service with an override running `run_consumer_offline.py`). |
+| `compose.bench.yml` | P4-3: override of `docker-compose.yml` that runs `mediamtx`, `redis`, `api`, `worker`, `event-consumer` with the offline stubs (`run_server_offline.py` / `run_worker_offline.py` / `run_consumer_offline.py`) from the bind-mounted checkout: the real architecture without Supabase, `.env` or any network. Knobs `BENCH_AI`, `BENCH_FRAME_SKIP`, `BENCH_BATCH`, `BENCH_YOLO`, `BENCH_EVENT_COOLDOWN`, `BENCH_HOLD`. |
+| `run_stack_bench.py` | P4-3: scenario runner for that stack (`--scenario S1..S4/S6` or `--cameras N --viewers M --ai on|off`, `--light-viewers K`): brings the stack up, starts N RTSP cameras, M headless-Edge WebRTC viewers per camera (`live_latency.mjs`) and K browser-less ones (`whep_viewers.py`), samples worker `/metrics`, `docker stats` and system CPU, writes one JSON (`--out`, `docs/bench-results/`) and a markdown row. The measurement window is cut after the fact, so noisy background load can be seen (`bg_other_cores_pct`). |
+| `whep_viewers.py` | P4-3: M WebRTC (WHEP) viewers of one camera with aiortc (software decode, no browser), for loads where M Edge instances would saturate the test machine; optionally reads the burned-in stamp of a few frames. `pip install aiortc` (pins `av` — keep `av==18.1.1`). |
+| `event_latency.py` | P4-3: event → notification latency: `events.started_at` to the instant the stub provider accepted the message, from the consumer's SQLite + sends files (`--sqlite/--sends`) or the legacy in-process log (`run_server_offline.py --event-log`, `run_bench.py --event-log`). |
+| `make_charts.py` | P4-3: regenerates `docs/img/bench_*.png` from `docs/bench-results/*.json`. |
 | `model_bench.py` | Detector runtimes (ORT, OpenVINO FP32/INT8, TFLite, Ultralytics) on ~500 real frames: latency p50/p95 at batch 1/4/8, throughput, accuracy proxy vs the status-quo model (P3-1, `docs/BENCHMARKS.md` "Detector runtime"). `--only ov-fp32,ort-dyn --rounds 1` for a quick run. |
 | `make_dynamic_onnx.py` | Makes `best_dynamic.onnx` (dynamic batch) from the fixed-batch `best.onnx`. |
 | `quantize_openvino.py` | NNCF INT8 quantisation of the ONNX model calibrated on real frames of a video; writes an OpenVINO IR. |
@@ -126,6 +131,26 @@ and records *presented − stamp* (same machine clock). Stamps that jump > 2 s r
 (`--jwt-secret`, `--jwt-issuer`). For MJPEG point `--server` at an API in `legacy_ws` mode fed by
 `sim_cameras.py --mode ws`. Browsers allow 6 HTTP/1.1 connections per host and profile, which is why each
 viewer gets its own context.
+
+## Full-stack runs (P4-3)
+
+```bash
+pip install aiortc                          # whep_viewers.py (uv pip install aiortc for a uv venv)
+cd tools/bench && npm ci && cd ../..        # live_latency.mjs
+cd Website/pi-cam-dash && npm ci && npx vite --port 28080 --host 127.0.0.1 &   # harness page for the viewers
+export PYTHONUTF8=1 V=path/to/video.mp4
+# legacy_ws (API process does everything), same scenarios as before + sweeps:
+MJPEG_MAX_VIEWERS=0 python tools/bench/run_bench.py --scenario S4 --video $V --json docs/bench-results/legacy-S4.json
+python tools/bench/run_bench.py --label legacy-S5-cams8 --cameras 8 --viewers-per-cam 0 --ai on --video $V
+# media_server (docker compose, offline stubs): needs Docker; tears the stack down afterwards
+python tools/bench/run_stack_bench.py --scenario S4 --video $V --out docs/bench-results/stack-S4.json
+python tools/bench/run_stack_bench.py --label stack-S5-cams8 --cameras 8 --viewers 0 --ai on --video $V
+python tools/bench/run_stack_bench.py --label stack-S6light --cameras 1 --viewers 1 --light-viewers 19 --ai on --video $V
+python tools/bench/make_charts.py
+```
+
+Check `idle_system_cpu_before_pct` and `bg_other_cores_pct` of each result: other programs on the machine
+(or Docker Desktop itself) distort FPS and CPU, repeat noisy runs and report medians.
 
 ## Against a real server
 

@@ -1,0 +1,57 @@
+{
+  "viewers": 1,
+  "duration_s": 30,
+  "window_start_ms": 1798026972847,
+  "window_end_ms": 1798027002862,
+  "only": "mjpeg",
+  "transports": [
+    "mjpeg"
+  ],
+  "statuses": [
+    "playing"
+  ],
+  "start": [
+    {
+      "state": {
+        "transport": "mjpeg",
+        "status": "playing",
+        "error": null
+      },
+      "video": {
+        "readyState": 0,
+        "w": 0,
+        "h": 0
+      }
+    }
+  ],
+  "fps_per_viewer": [
+    14.5
+  ],
+  "latency_ms": {
+    "p50": 99,
+    "p95": 134,
+    "min": 65,
+    "n": 435
+  },
+  "per_viewer_p50": [
+    99
+  ],
+  "overlay": {
+    "msgs_per_s_per_viewer": [
+      0
+    ],
+    "frame_to_browser_ms": {
+      "p50": null,
+      "p95": null
+    }
+  },
+  "video": [
+    {
+      "readyState": 0,
+      "w": 0,
+      "h": 0
+    }
+  ],
+  "errors": [],
+  "cpu_percent": {}
+}

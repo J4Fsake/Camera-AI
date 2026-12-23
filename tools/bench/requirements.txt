@@ -18,3 +18,7 @@ matplotlib==3.11.2
 nncf==3.5.0          # INT8 quantisation (quantize_openvino.py)
 onnx==1.24.0         # make_dynamic_onnx.py
 ai-edge-litert==2.5.0  # TFLite reference runtime (no wheel on some platforms: the bench then reports N/A)
+
+# ---- Full-stack load test (P4-3, whep_viewers.py): WebRTC viewers without a browser ----
+# aiortc works with the av==18.1.1 pinned by CameraServer/requirements.txt (do not let pip upgrade it).
+aiortc==1.18.0

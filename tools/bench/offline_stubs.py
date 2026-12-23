@@ -8,6 +8,8 @@ overridden, so a real ``CameraServer/.env`` is never used to talk to Supabase, G
 import hashlib
 import json
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 
@@ -44,10 +46,15 @@ def offline_env(data_dir: Path, *, jwt_secret: str, log_level: str, pipeline_mod
 
 
 def install_stubs(*, device_token: str, ai: bool, face: bool, no_zone: bool = False,
-                  zones_file: str | None = None, tag: str = "offline-server") -> dict:
+                  zones_file: str | None = None, tag: str = "offline-server",
+                  event_log: str | None = None) -> dict:
     """Fake ``app.database.supabase_client`` + patched repositories / senders. Returns the dict that
     collects ``events`` rows. ``zones_file`` (JSON list of zone rows) is re-read on every lookup, so a
-    test can change the zones and call ``POST /update_zone``."""
+    test can change the zones and call ``POST /update_zone``.
+
+    ``event_log`` (P4-3): JSON-lines file, one line per stored event (``kind: event``, with the row's
+    ``started_at``) and one per stub send (``kind: send``, ``ts`` = the instant the
+    "provider" accepted the message), for ``event_latency.py`` (legacy in-process delivery)."""
 
     class _NoSupabase:
         def __getattr__(self, name):
@@ -81,9 +88,23 @@ def install_stubs(*, device_token: str, ai: bool, face: bool, no_zone: bool = Fa
         lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai and face})
     RestrictedZoneRepository.get_by_camera_id = staticmethod(zones)
     # Never send anything: succeed instantly so notifications_total{status="ok"} still moves.
-    for sender in (GmailSender, TelegramSender):
+    log_lock = threading.Lock()
+
+    def _log(**fields):
+        if event_log:
+            with log_lock, open(event_log, "a", encoding="utf-8") as f:
+                f.write(json.dumps({**fields, "ts": round(time.time(), 3)}) + "\n")
+
+    def _stub_send(channel):
+        def send(self, recipient, subject, body, image_path=None):
+            from app.core.logging import event_id_var
+
+            _log(kind="send", channel=channel, recipient=recipient, event_id=event_id_var.get())
+        return send
+
+    for channel, sender in (("gmail", GmailSender), ("telegram", TelegramSender)):
         sender.configured = property(lambda self: True)
-        sender.send = lambda self, *a, **k: None
+        sender.send = _stub_send(channel)
     NotificationAccountRepository.get_by_user_id = staticmethod(
         lambda user_id: [{"type": "gmail", "value": "bench@example.invalid"},
                          {"type": "telegram", "value": "100000001"}])
@@ -92,6 +113,7 @@ def install_stubs(*, device_token: str, ai: bool, face: bool, no_zone: bool = Fa
 
     def _insert(row):
         events[row["id"]] = row
+        _log(kind="event", id=row["id"], camera_id=row.get("camera_id"), started_at=row.get("started_at"))
         print(f"[{tag}] event {row['id'][:8]} zones={row['zone_names']} "
               f"identity={row['identity_name']} track={row['track_id']} snapshot={row['snapshot_path']}", flush=True)
 

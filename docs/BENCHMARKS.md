@@ -15,6 +15,156 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 
 ## Kết quả
 
+Báo cáo cuối của kế hoạch (P4-3): cùng một máy, cùng video, cùng công cụ `tools/bench`, đo lại toàn bộ trên kiến trúc mới và đặt cạnh baseline P0-6. Số liệu thô (một JSON mỗi lượt chạy, gồm cả CPU từng container và tải nền) nằm trong `docs/bench-results/`; biểu đồ sinh lại bằng `python tools/bench/make_charts.py`. Các bảng chi tiết theo từng task (A/B của P1-x, P2-x, P3-1) vẫn ở mục "Nhật ký đo theo task" bên dưới.
+
+**Ba cấu hình được so sánh** (cùng 640x360, 15 fps, 1 vùng cấm giữa khung hình, detection + face bật, gallery rỗng, offline: Supabase và gửi thông báo bị stub, không dùng `.env` thật):
+
+| Tên | Là gì | Công cụ |
+|---|---|---|
+| **baseline** | `e0a2df9` + đo đạc P0-6: một process FastAPI làm mọi thứ, ingest JPEG qua WebSocket, MJPEG cho viewer, YOLO ONNX riêng mỗi camera, DeepSORT | số trong bảng "Nhật ký" (P0-6) |
+| **legacy_ws nay** | cùng chế độ `PIPELINE_MODE=legacy_ws` nhưng có P1-x và P3-1 (FrameHub, ByteTrack, FaceWorker, InferenceEngine dùng chung, OpenVINO, `frame_skip` 2), chạy trực tiếp trên Windows | `run_bench.py` |
+| **media_server** | MediaMTX + Redis + `api` + AI `worker` + `event-consumer` trong docker compose (`tools/bench/compose.bench.yml`), camera đẩy H.264/RTSP, viewer xem WebRTC, worker chạy YOLO **mỗi frame** (`WORKER_FRAME_SKIP=1`, mặc định) | `run_stack_bench.py` |
+
+Máy đo như ở "Môi trường đo" (Ryzen 5 5500U, 6 nhân / 12 luồng, CPU only; Docker Desktop cấp 12 vCPU / 7.4 GiB). Mã đang đo là `origin/main` `c738920` (đã có P1-x, P2-x, P3-x) cộng công cụ P4-3. Các lượt đo từ 17:03 đến 18:52 ngày 2026-12-23; trước mỗi lượt máy yên (CPU hệ thống 2-7 %, đo 8 s trước khi chạy; mỗi JSON ghi `idle_system_cpu_before_pct` và `bg_other_cores_pct` = CPU hệ thống trừ stack và các process của bench, tức Docker Desktop + chương trình khác, khoảng 70-165 % của một nhân và tăng theo tải). Lặp lại hai điểm để biết độ nhiễu: S5 2 camera 10.24 / 10.30 fps, 4 camera 5.16 / 5.17 fps, nên sai số giữa các lượt dưới 1 %; riêng các lượt có viewer Edge nhiễu hơn vì trình duyệt tranh CPU với server (xem S4, S6). Mỗi lượt 60 s sau warmup 10 s; "CPU" là tổng trên mọi nhân (100 = 1 nhân, máy tối đa 1200), media_server là tổng 5 container theo `docker stats`.
+
+### Trước / sau (S1-S4)
+
+Viewer của baseline và legacy là MJPEG (đo ở sim_viewers, "e2e" = từ lúc camera đóng dấu tới lúc viewer nhận xong frame); viewer của media_server là Edge headless qua WebRTC (đo **glass-to-glass**: tới lúc frame được trình duyệt hiển thị, nên khắt khe hơn e2e). Để so cùng một thước, S3 có thêm dòng MJPEG glass-to-glass bằng Edge trên legacy_ws (99 / 134 ms).
+
+| Kịch bản | Chỉ số | baseline (P0-6) | legacy_ws nay | media_server (compose) |
+|---|---|---|---|---|
+| **S1** 1 cam, 1 viewer, AI tắt | CPU | 102 % | 11 % | **10 %** (mediamtx 2.5, api 2.1, worker 2.2, consumer 2.4, redis 0.3) |
+| | RAM | 546 MB | 602 MB | 817 MB (tổng 5 container, worker đã nạp model) |
+| | độ trễ | 41 / 71 ms (e2e) | 37 / 64 ms (e2e) | 69 / 80 ms (glass-to-glass) |
+| **S2** 1 cam, 5 viewer, AI tắt | CPU | 101 % | 10 % | **19 %** (mediamtx 10.4) |
+| | độ trễ | 54 / 84 ms | 35 / 64 ms | 82 / 95 ms (glass) |
+| **S3** 1 cam, 1 viewer, AI bật | FPS / camera | 11.6 | 15.0 | **14.9** |
+| | YOLO p50 / p95 | 72.2 / 122.3 ms | 27.6 / 47.4 ms | 40.8 / 65.1 ms (mỗi frame, không bỏ frame) |
+| | CPU | 842 % | 118 % | 382 % (worker 366; phát hiện 14.9 lần/s thay vì 7.5) |
+| | RAM | 998 MB | 605 MB | 781 MB |
+| | băng thông vào | 3.18 Mbit/s | 3.21 Mbit/s | **0.69 Mbit/s** |
+| | độ trễ tới người xem | 94 / 369 ms (e2e) | 48 / 65 ms (e2e); **99 / 134 ms** glass (Edge) | **61 / 78 ms** glass (WebRTC) |
+| **S4** 4 cam, 2 viewer/cam, AI bật | FPS / camera | 3.4 | **13.4** (tổng 53.8) | 3.5 (tổng 14.2) với 8 Edge; **5.2** (tổng 20.6) không có viewer (= S5) |
+| | YOLO p50 / p95 | 306.0 / 608.9 ms | 75.3 / 144.0 ms | 135.5 / 270.8 ms (batch trung bình 2.0) |
+| | CPU | 894 % | 580 % | 598 % trong container + 218 % của 8 Edge và 4 ffmpeg trên host |
+| | RAM | 1998 MB | 672 MB | 940 MB |
+| | độ trễ tới người xem | 436 / 2381 ms (e2e) | 187 / 226 ms (e2e) | 84 / 102 ms (glass) |
+
+Đọc bảng cho đúng:
+
+- **legacy_ws nay so với baseline** là phần cải thiện lớn nhất: S3 CPU 842 → 118 %, S4 FPS mỗi camera 3.4 → 13.4 và RAM 1998 → 672 MB, S1/S2 CPU 101 → 10 % (P1-1 encode MJPEG một lần, P1-3 ByteTrack, P1-4/P1-5 face và detector dùng chung, P3-1 OpenVINO).
+- **media_server không nhanh hơn legacy về AI, và cố ý chạy việc nhiều hơn**: worker phát hiện trên mọi frame (14.9 lần/s ở S3) còn legacy chỉ trên 1/2 số frame (7.5 lần/s), nên CPU cao hơn và với nhiều camera FPS mỗi camera thấp hơn (S4: 5.2 so với 13.4). Cùng khối lượng (`WORKER_FRAME_SKIP=2`) thì 4 camera cho 10.3 fps so với 12.8 fps (xem S5); phần chênh còn lại là detector chạy chậm hơn trong container: ~21 so với ~26 lần/s ở 4 camera, và 40.8 so với 27.6 ms mỗi lần gọi ở 1 camera. Chưa tách được nguyên nhân giữa overhead Docker Desktop/WSL2 và việc detector chạy liên tục (laptop hạ xung khi tải kéo dài, legacy chỉ chiếm ~20 % thời gian).
+- Cái media_server **đổi lấy**: băng thông vào ÷4.6 (3.21 → 0.69 Mbit/s mỗi camera, ghi hình do MediaMTX không cần encode lại), độ trễ tới người xem giảm (WebRTC glass 61 ms so với MJPEG glass 99 ms trên cùng máy, p95 78 so với 134 ms), AI tách khỏi API (API 2-6 % CPU thay vì 118-580 %; worker sập hay chậm không làm đứng video, đã kiểm ở P2-4), và viewer không tốn CPU AI. S1/S2 nhỉnh hơn legacy về CPU chủ yếu vì MediaMTX nhận H.264 thẳng (2.5-10 %) trong khi legacy decode JPEG + ghi hình; độ trễ glass-to-glass của S1/S2 (69-82 ms) cao hơn S3 (61 ms) vì không có tải AI nên Edge chỉ xử lý video nhưng jitter buffer của Chrome vẫn cộng ~40-50 ms.
+- S4 media_server trong bảng **bị méo bởi chính bài đo**: 8 Edge headless dùng 218 % nhân trên cùng máy (toàn hệ thống 80 % bận) nên worker chỉ được 3.5 fps/camera. Con số sạch của kiến trúc là S5 (không viewer).
+
+![FPS theo số camera](img/bench_fps_vs_cameras.png)
+
+### S5: tăng dần số camera (không viewer, AI bật)
+
+Thêm N camera cho tới khi FPS mỗi camera < 10. "FPS" = số frame/s mỗi camera mà pipeline lấy ra xử lý (nguồn RTSP / hàng đợi chỉ giữ frame mới nhất, frame cũ bị thay chứ không xếp hàng). media_server chạy với `WORKER_FRAME_SKIP=1` (mặc định, mọi frame lấy ra đều qua YOLO nên FPS cũng là số lần phát hiện) và `=2` (như legacy). legacy_ws dùng `frame_skip` 2 mặc định.
+
+| Camera | legacy_ws: FPS/cam (tổng), CPU, RSS | worker skip 1: FPS/cam (tổng), phát hiện/s, YOLO p50, CPU stack, RSS stack | worker skip 2: FPS/cam (tổng), phát hiện/s |
+|---|---|---|---|
+| 1 | 15.0 (15.0), 112 %, 604 MB | 14.9 (14.9), 14.9, 40 ms, 346 %, 771 MB | - |
+| 2 | 15.0 (30.0), 247 %, 625 MB | **10.2** (20.5), 20.5, 48 ms, 547 %, 824 MB | 15.0 (30.0), 15.0 |
+| 4 | 12.8 (51.4), 559 %, 654 MB | **5.2** (20.6), 20.6, 92 ms, 588 %, 842 MB | **10.3** (41.2), 20.6 |
+| 8 | 6.5 (52.2), 566 %, 711 MB | 2.4 (19.0), 19.0, 231 ms, 584 %, 911 MB | 4.8 (38.4), 19.2 |
+| 16 | 3.1 (49.5), 559 %, 818 MB | 1.0 (16.6), 16.6, 253 ms, 627 %, 1004 MB | 2.1 (33.2), 16.6 |
+
+- **Ngưỡng 10 fps mỗi camera**: media_server với YOLO mỗi frame giữ được **2 camera** (10.2), với `WORKER_FRAME_SKIP=2` được **4 camera** (10.3); legacy_ws (cũng mỗi 2 frame) được **4 camera** (12.8). Từ 8 camera trở đi cả ba cấu hình đều dưới 10.
+- Máy **không** bão hòa CPU: ở trạng thái đứng đầu tải (4-8 camera) CPU hệ thống 59-63 % (container 588 %, thêm 2-4 ffmpeg giả lập camera và Docker). Ở 16 camera CPU hệ thống 72 %, 16 ffmpeg giả lập camera ngốn 109 % nhân trên host và vài frame của simulator trễ (20-25 frame trên 14400): điểm 16 hơi bị méo về phía thấp.
+- Số `phát hiện/s` phẳng ở ~20.5 lần/s (khi 16 camera tụt xuống 16.6 vì tranh CPU với các ffmpeg): đó là **trần của một detector**. Batch không giúp: `best_dynamic.onnx` batch 4 (trung bình 2.0-4.0 frame mỗi lần gọi) cho 20.6 lần/s, y hệt `best.onnx` batch 1 mà compose đặt cho worker (20.8 lần/s, nhưng RAM stack 541 MB thay vì 842-910 MB, OPS-13).
+
+### Nút thắt hiện tại
+
+1. **Throughput của một detector (OpenVINO FP32, ~43 ms mỗi frame, ~21 lần/s trong container; ~26 lần/s trên Windows)**. Bằng chứng: tổng phát hiện/s phẳng ~20.5 khi tăng 2 → 8 camera, thời gian chờ trong engine p50 tăng 19 → 89 → 191 → 648 ms (2 / 4 / 8 / 16 camera), `source_replaced` (frame bị thay trước khi tới tay detector) 565 → 2340 → 6018 → 13254, độ trễ frame → Redis p50 142 → 249 → 427 → 984 ms. Batch lớn hơn không giúp trên CPU (P3-1: thời gian mỗi frame giữ nguyên khi batch 1 → 8).
+2. **Không phải băng thông, RAM, MediaMTX, Redis hay consumer**: ở 16 camera MediaMTX 29 % nhân, Redis 3 %, API 6 %, consumer 7 %, stack 1004 MB RAM, ingest 11 Mbit/s.
+3. Worker đang dùng ~5.5 nhân (OpenVINO cấu hình LATENCY chỉ chạy một luồng yêu cầu), nên còn dư ~4-6 nhân logic của máy: đó là chỗ để mở rộng bằng cách thêm process worker, nhưng hiện chưa làm được vì worker không chia camera (PERF-12).
+4. Phía người xem: WebRTC tốn ~2.1 % nhân MediaMTX cho mỗi viewer và không đụng tới AI; MJPEG legacy gần như không tốn thêm CPU nhưng mỗi viewer 3.2 Mbit/s thay vì 0.7.
+
+### S6: 1 camera, 20 viewer WebRTC, và CPU theo số viewer
+
+20 trình duyệt Edge headless trên cùng laptop **không dùng được làm phép đo server**: lượt "20 Edge" (`stack-S6.json`) cho glass-to-glass 751 / 855 ms và mỗi viewer chỉ 5.4 fps, toàn bộ vì 20 renderer ngốn 287 % nhân và 85 % hệ thống bận (worker tụt còn 9.7 fps). Vì vậy S6 chuẩn dùng **1 Edge đo độ trễ + 19 viewer WebRTC không trình duyệt** (`tools/bench/whep_viewers.py`, aiortc, giải mã H.264 bằng phần mềm): worker giữ 14.2 fps, viewer Edge glass p50 / p95 **116 / 137 ms**, cả 19 viewer nhận 15.0 fps; server: mediamtx 43 %, api 6 %, worker 461 %, redis 2 %, consumer 4 %, RSS stack 875 MB. Băng thông ra 20 × 0.7 ≈ 14 Mbit/s.
+
+CPU phía server theo số viewer của **một camera** (AI bật). WebRTC dùng viewer aiortc (không méo CPU của Edge), MJPEG dùng `sim_viewers.py` (`MJPEG_MAX_VIEWERS=0`):
+
+| Viewer | MJPEG legacy_ws: CPU, độ trễ e2e p50 / p95 | WebRTC: CPU stack (mediamtx / api / worker), FPS worker |
+|---|---|---|
+| 0 | 112 % | 346 % (1.8 / 3.5 / 336), 14.9 |
+| 1 | 118 % (S3), 48 / 65 ms | 359 % (3.6 / 4.3 / 345), 15.0 |
+| 5 | 118 %, 48 / 65 ms | 387 % (12.3 / 3.5 / 365), 15.0 |
+| 10 | 121 %, 48 / 65 ms | 434 % (22.8 / 3.8 / 400), 14.9 |
+| 20 | 117 %, 47 / 63 ms | 504 % (43.3 / 4.6 / 449), 14.5 |
+
+- MJPEG legacy gần như **không tốn thêm CPU theo viewer** (112 → 117 % ở 20 viewer): FrameHub (P1-1) encode một lần mỗi frame. Nhưng nó gánh luôn AI (118 %) trong API, và mỗi viewer nhận 3.2 Mbit/s.
+- WebRTC tốn **~2.1 % nhân MediaMTX mỗi viewer** (tuyến tính: 3.6 / 12.3 / 22.8 / 43.3 % ở 1 / 5 / 10 / 20), cộng **~1.6 % nhân của API** nếu viewer là trình duyệt vì overlay relay (PERF-11; đo với 5 và 10 Edge: api 11.9 và 20.3 %). Phần tăng của worker (336 → 449 %) không phải chi phí viewer mà là tranh CPU với các client aiortc cùng máy (FPS vẫn 14.5 so với 14.9).
+- Độ trễ: WebRTC giữ **61 / 78 ms (1 Edge), 87 / 106 (5), 121 / 157 (10)**, tăng theo số trình duyệt vì chúng cùng giải mã trên một CPU; với 20 viewer mà chỉ 1 là Edge: 116 / 137 ms. Phía server không phải nút thắt ở mức 20 viewer (mediamtx 43 % một nhân).
+
+![CPU theo số viewer](img/bench_cpu_vs_viewers.png)
+![Độ trễ tới người xem](img/bench_latency.png)
+
+### Độ trễ từ sự kiện tới thông báo
+
+`events.started_at` (người vào vùng cấm) → lúc nhà cung cấp nhận tin (stub gửi mất 50 ms mỗi kênh, 2 kênh gmail + telegram mỗi sự kiện), 4 camera, `EVENT_COOLDOWN_SECONDS=0` để có nhiều sự kiện, `INTRUSION_HOLD_SECONDS=2`. Công cụ: `tools/bench/event_latency.py` (SQLite của consumer + file send, hoặc log của `run_server_offline.py --event-log`).
+
+| Kiến trúc | Số sự kiện | started_at → gửi xong (cả 2 kênh) p50 / p95 / max | Phần ngoài thời gian giữ 2 s (p50) |
+|---|---|---|---|
+| legacy_ws (gửi trong tiến trình API) | 35 | 2.12 / 2.15 / 2.16 s | ~0.12 s |
+| media_server (worker → Redis Streams → event-consumer) | 60 | 2.29 / 2.40 / 2.46 s | ~0.29 s |
+
+Consumer tự đo từ lúc phát hiện (`ts` của entry) tới khi ACK: p50 / p95 **186 / 400 ms** (24 sự kiện trong cửa sổ 60 s). Vậy media_server chậm hơn **~0.17 s** ở p50 so với gửi trực tiếp trong API, và phần lớn không nằm ở Redis: khoảng giữ 2 s chỉ kết thúc ở frame được phát hiện tiếp theo, mà mỗi camera chỉ được xử lý 5.2 fps (khoảng cách frame ~190 ms) so với 12.8 fps của legacy (~78 ms); phần Redis + consumer (XADD → ACK, gồm 2 lần gửi stub 50 ms và ghi SQLite) là ~0.19 s ở p50, trong đó ~0.1 s là chính 2 lần gửi stub. Đổi lại có at-least-once, idempotent, DLQ và scale-out consumer (P2-3: 0 mất, 0 trùng khi kill consumer giữa chừng). Cộng thời gian gửi thật của Gmail/Telegram (thường 0.5-2 s) ở cả hai. Mốc "hold 2 s" chiếm gần hết con số; đây không phải điểm nghẽn.
+
+![Độ trễ sự kiện](img/bench_event_latency.png)
+
+### Băng thông vào
+
+| Đường ingest | Băng thông / camera | 16 camera |
+|---|---|---|
+| JPEG q80 / WebSocket (baseline, legacy_ws) | 3.18-3.26 Mbit/s | ~52 Mbit/s |
+| H.264 800k / RTSP (media_server) | **0.69-0.70 Mbit/s** (mọi lượt media_server: 0.69 hoặc 0.70) | ~11 Mbit/s |
+
+Ghi hình do MediaMTX ghi nguyên H.264 (không encode lại): 0.69 Mbit/s ≈ 5.2 MB/phút ≈ **7.5 GB/ngày mỗi camera** (`MEDIAMTX_RECORD_DELETE_AFTER` mặc định 7 ngày ≈ 52 GB mỗi camera).
+
+### Giới hạn của một máy và ước tính tài nguyên cho mỗi camera
+
+Trên laptop này (6 nhân / 12 luồng, CPU only, 640x360@15 fps, `best_dynamic.onnx`/OpenVINO FP32):
+
+| Khối lượng | Giới hạn đo được |
+|---|---|
+| AI, phát hiện mọi frame (`WORKER_FRAME_SKIP=1`) | **2 camera** ở ≥ 10 fps (10.2 fps); tổng ~20.5 phát hiện/s |
+| AI, phát hiện mỗi 2 frame (`=2`, hoặc legacy_ws) | **4 camera** ở ≥ 10 fps (10.3 / 12.8 fps) |
+| Chỉ xem / ghi hình (AI tắt) | chưa đo tới giới hạn; ngoại suy từ MediaMTX 1.8 % nhân mỗi camera (ghi + chuyển tiếp, đo 1-16 camera với AI bật): hàng chục camera |
+| Viewer WebRTC | ~2.1 % nhân MediaMTX mỗi viewer (+~1.6 % API nếu có overlay): 20 viewer = 43 %, ước tính hàng chục viewer mỗi nhân; băng thông ra 0.7 Mbit/s mỗi viewer |
+
+Ước tính mỗi camera (từ các lượt S5 và viewer ở trên, tuyến tính trong khoảng đã đo):
+
+- **Ingest**: 0.69 Mbit/s vào, 7.5 GB/ngày ghi hình.
+- **MediaMTX + Redis + API + consumer**: ~2 % nhân và ~15 MB RAM mỗi camera (MediaMTX 1.8 % ở 1 camera, 29 % ở 16; RAM stack 771 → 1004 MB).
+- **AI**: ~0.22-0.28 nhân·giây mỗi lần phát hiện (worker 336 % ở 14.9 lần/s, 567 % ở 20.6 lần/s; legacy 559 % ở 25.7 lần/s). Với tốc độ phát hiện r mỗi camera: r = 15 → ~3.7 nhân, r = 7.5 → ~1.9 nhân, r = 2 → ~0.5 nhân. Số camera tối đa ≈ 21 / r (r = 5 → 4 camera, r = 2 → ~10 camera) cho tới khi detector đầy; RAM worker 550 MB (1 camera) → 750 MB (16 camera).
+- Viewer thêm: xem bảng trên.
+
+### Bước tiếp theo nếu cần scale
+
+1. **Giảm chi phí mỗi camera trước khi thêm máy**: tăng `WORKER_FRAME_SKIP` (2 → 4 camera, 3 → ~6), chỉ phát hiện khi có chuyển động (chưa làm, chưa đo), dùng INT8 (P3-1: 31 ms thay vì 43 ms mỗi frame, +~40 % throughput, mất ~5 % precision, chưa bật mặc định).
+2. **Nhiều worker, chia camera theo shard**: mỗi worker nhận `hash(camera_id) % N == i` (biến `WORKER_SHARD=i/N`, hiện chưa có: worker nào cũng nhận mọi camera online và sẽ xử lý trùng, PERF-12). Một worker chỉ dùng ~5.5/12 luồng của laptop này nên 2 worker trên cùng máy có thể nâng trần lên (ước tính 1.5-2×, **chưa đo**); trên nhiều máy thì tuyến tính theo số máy, vì mọi thứ còn lại đã tách rời: MediaMTX đọc RTSP độc lập, Redis Streams gom detections/events, consumer scale bằng `docker compose up --scale event-consumer=N` (consumer group).
+3. **GPU hoặc NPU** cho detector (P3-1 đã chuẩn bị `DETECTOR_BACKEND`; chưa có phần cứng để đo): một GPU thường cho hàng trăm lần phát hiện/s với batch lớn, khi đó trần chuyển sang decode RTSP (PyAV software, ~1-2 % nhân mỗi camera) và MediaMTX.
+4. Phía viewer: MediaMTX scale ngang bằng nhiều instance sau load balancer (hoặc CDN cho LL-HLS); gộp overlay relay thành một reader mỗi camera (PERF-11) khi quá vài chục viewer; cần TURN cho người xem ngoài LAN (OPS-12).
+
+### Những gì chưa đo / hạn chế
+
+- Máy đo duy nhất; container (Docker Desktop, WSL2) cho detector 21 phát hiện/s so với 26 của tiến trình native Windows ở 4 camera, chưa tách nguyên nhân; trên Linux thật số có thể khác.
+- Viewer và camera giả lập chạy cùng máy với server nên tranh CPU (đã tách riêng trong bảng khi ảnh hưởng đáng kể). 16 camera đã làm 16 ffmpeg libx264 + Python trên host.
+- Gallery khuôn mặt rỗng (như baseline), nên face recognition không có job; chi phí face đã đo ở P1-4 (chạy ngoài pipeline). Cùng một video lặp 20 s cho mọi camera.
+- Độ trễ WebRTC dùng Edge headless cùng máy (đồng hồ chung), không gồm cảm biến camera và scan-out màn hình; viewer aiortc đo "giải mã xong trong Python" (không dùng làm glass-to-glass).
+- Thời gian gửi thông báo thật (Gmail/Telegram) không đo; stub 50 ms mỗi kênh.
+- Supabase thật không tham gia (round-trip tới Supabase của consumer và worker sẽ cộng thêm vào độ trễ sự kiện).
+
+### Tái hiện
+
+Lệnh trong `tools/bench/README.md`, mục "Full-stack runs (P4-3)". Tên file kết quả: `legacy-S1..S4`, `legacy-S5-cams{1,2,4,8,16}`, `legacy-viewers-{5,10,20}`, `legacy-events`, `legacy-edge-mjpeg-1`, `stack-S1..S4`, `stack-S6`, `stack-S6light`, `stack-S5-cams{1,2,4,8,16}` (+ `-r2` lặp lại), `stack-S5skip2-cams{2,4,8,16}`, `stack-S5b1-cams4` (best.onnx, batch 1), `stack-viewers-{1,5,10,20}light`, `stack-viewers-{5,10}` (Edge), `stack-events`, `events-{legacy,stack}`.
+
+## Nhật ký đo theo task
+
 | Ngày | Commit / Task | Kịch bản | Pipeline FPS / cam | Inference p50 / p95 (ms) | CPU % | RAM (MB) | Băng thông vào / cam | Độ trễ end-to-end | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S0 (tham chiếu: 1 cam, 0 viewer, AI tắt) | 14.1 | - | 4 | 546 | 3.18 Mbit/s | - | record p50 1.9 ms; 41/847 frame bị bỏ ở `worker_drain` (5%) |
@@ -80,6 +230,8 @@ Trước P1-4 upload chạy embedding ngay trên event loop (PERF-9: WS ingest v
 - **S2** — 1 camera, 5 viewer, AI tắt (lộ rõ PERF-1)
 - **S3** — 1 camera, 1 viewer, detection + face bật
 - **S4** — 4 camera, 2 viewer mỗi camera, detection + face bật
+- **S5** (P4-3) — tăng dần 1, 2, 4, 8, 16 camera (không viewer, AI bật) cho tới khi FPS mỗi camera < 10
+- **S6** (P4-3) — 1 camera, 20 viewer WebRTC, AI bật
 
 ### P1-2 — Ingest không chặn + vòng đời recorder (2026-12-23)
 

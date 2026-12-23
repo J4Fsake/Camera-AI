@@ -1,0 +1,81 @@
+# Benchmark override of docker-compose.yml (P4-3): the real images and wiring (mediamtx, redis, api,
+# worker, event-consumer), but Supabase and the notification senders are stubbed by tools/bench/*_offline.py,
+# so no .env, no network and no real credential is involved. Run from the repo root:
+#
+#   BENCH_AI=on docker compose -p bench -f docker-compose.yml -f tools/bench/compose.bench.yml \
+#       up -d mediamtx redis api worker event-consumer
+#
+# tools/bench/run_stack_bench.py does this for you (and tears the stack down afterwards).
+# Knobs (shell env, all optional): BENCH_AI=on|off (person detection + face flags of every camera),
+# BENCH_FRAME_SKIP (WORKER_FRAME_SKIP), BENCH_BATCH (INFERENCE_BATCH_SIZE), BENCH_YOLO (worker model file),
+# BENCH_EVENT_COOLDOWN (EVENT_COOLDOWN_SECONDS), BENCH_HOLD (INTRUSION_HOLD_SECONDS).
+# The code is bind-mounted from the checkout (the image only provides the dependencies), so the stack
+# runs exactly the working tree.
+services:
+  api:
+    working_dir: /repo/CameraServer
+    command:
+      - python
+      - /repo/tools/bench/run_server_offline.py
+      - --host=0.0.0.0
+      - --port=8000
+      - --ai=${BENCH_AI:-on}
+      - --pipeline-mode=media_server
+      - --redis-url=redis://redis:6379/0
+      - --data-dir=/app/storage/bench
+    environment:
+      # The dev-server harness of the live-view benchmark (Website/pi-cam-dash/bench/live.html).
+      CORS_ORIGINS: http://127.0.0.1:28080,http://localhost:8080
+      MJPEG_MAX_VIEWERS: ${BENCH_MJPEG_MAX_VIEWERS:-0}
+    volumes:
+      - ./CameraServer:/repo/CameraServer
+      - ./tools/bench:/repo/tools/bench:ro
+    restart: "no"
+
+  mediamtx:
+    restart: "no"
+
+  redis:
+    restart: "no"
+
+  worker:
+    working_dir: /repo/CameraServer
+    command:
+      - python
+      - /repo/tools/bench/run_worker_offline.py
+      - --redis-url=redis://redis:6379/0
+      - --mediamtx-api=http://mediamtx:9997
+      - --mediamtx-rtsp=rtsp://mediamtx:8554
+      - --ai=${BENCH_AI:-on}
+      - --metrics-port=9100
+      - --data-dir=/app/storage/bench
+    environment:
+      YOLO_MODEL_PATH: /app/app/models/Yolo/${BENCH_YOLO:-best_dynamic.onnx}
+      WORKER_FRAME_SKIP: ${BENCH_FRAME_SKIP:-1}
+      INFERENCE_BATCH_SIZE: ${BENCH_BATCH:-4}
+      EVENT_COOLDOWN_SECONDS: ${BENCH_EVENT_COOLDOWN:-30}
+      INTRUSION_HOLD_SECONDS: ${BENCH_HOLD:-2}
+    ports:
+      - "9100:9100"
+    volumes:
+      - ./CameraServer:/repo/CameraServer
+      - ./tools/bench:/repo/tools/bench:ro
+    restart: "no"
+
+  event-consumer:
+    working_dir: /repo/CameraServer
+    command:
+      - python
+      - /repo/tools/bench/run_consumer_offline.py
+      - --redis-url=redis://redis:6379/0
+      - --db=/tmp/consumer.sqlite
+      - --sends=/tmp/sends.jsonl
+      - --data-dir=/app/storage/bench
+      - --metrics-port=9101
+      - --start-id=0
+    ports:
+      - "9101:9101"
+    volumes:
+      - ./CameraServer:/repo/CameraServer
+      - ./tools/bench:/repo/tools/bench:ro
+    restart: "no"
