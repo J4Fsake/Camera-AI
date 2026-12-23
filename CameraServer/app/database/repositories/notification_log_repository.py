@@ -2,7 +2,7 @@ from app.database.supabase_client import supabase
 
 
 class NotificationLogRepository:
-    """``notification_log`` table (migration ``20261223150000_p2_3_notification_log.sql``): one row per
+    """``notification_log`` table (migration ``20261223160000_p2_3_notification_log.sql``): one row per
     ``(event_id, channel, recipient)`` (unique), written by the event consumer right after each
     delivery attempt. A row with ``status = 'sent'`` means "never send this alert to this recipient
     again", which makes redelivered ``events`` stream entries idempotent."""
