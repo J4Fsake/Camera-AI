@@ -562,11 +562,13 @@ class StreamRecorder:
 
         # A reconnect within the same second (segment finalized on disconnect, new one opened) must not
         # overwrite the previous file: take the next free second (names stay record_HHMMSS.mp4).
+        taken = self._meta_files()
         start = now
         for _ in range(60):
             filename = f"record_{start.strftime('%H%M%S')}.mp4"
             path = os.path.join(self.current_date_dir, filename)
-            if not os.path.exists(path) or start.date() != now.date():
+            free = filename not in taken and not os.path.exists(path)
+            if free or start.date() != now.date():
                 break
             start += timedelta(seconds=1)
 
@@ -582,6 +584,14 @@ class StreamRecorder:
             "file": filename
         }
         self._append_meta_file()
+
+    def _meta_files(self) -> set:
+        """File names already listed in today's meta.json (a writer that failed to open leaves no file)."""
+        try:
+            with open(os.path.join(self.current_date_dir, "meta.json"), "r", encoding="utf-8") as f:
+                return {item.get("file") for item in json.load(f) if isinstance(item, dict)}
+        except (OSError, ValueError, TypeError):
+            return set()
 
     def _append_meta_file(self):
         meta_path = os.path.join(self.current_date_dir, "meta.json")

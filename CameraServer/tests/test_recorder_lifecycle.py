@@ -345,8 +345,27 @@ def _meta(root):
     return metas[0], json.loads(metas[0].read_text(encoding="utf-8"))
 
 
-def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env):
+class _NoEncoderWriter:
+    """Like cv2.VideoWriter on Linux OpenCV wheels without H.264 (OPS-6): never opens, writes nothing."""
+
+    def __init__(self, *a, **k):
+        pass
+
+    def isOpened(self):
+        return False
+
+    def write(self, frame):
+        pass
+
+    def release(self):
+        pass
+
+
+@pytest.mark.parametrize("no_encoder", [False, True], ids=["opencv-writer", "no-h264-encoder"])
+def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env, monkeypatch, no_encoder):
     root, ss = stub_recorder_env
+    if no_encoder:
+        monkeypatch.setattr(ss.cv2, "VideoWriter", _NoEncoderWriter)
     with pytest.raises(CameraNotFound):
         ss.StreamRecorder(CAM_B)
 
@@ -370,7 +389,6 @@ def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env):
             time.sleep(0.02)
         assert _wait(lambda: rec.out is not None)
         assert rec.lifecycle.state is RecorderState.ACTIVE
-        time.sleep(1.1)                                   # different HHMMSS file name
         rec.push_frame(_jpeg(100))
     finally:
         assert rec.stop(timeout=5) is True
@@ -381,14 +399,16 @@ def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env):
         lambda: not rec.notification_service._worker.is_alive())
     _, meta = _meta(root)
     assert len(meta) == 2 and all(m["end"] is not None for m in meta)
+    assert meta[0]["file"] != meta[1]["file"]             # same-second reconnect: no overwrite
     # Where OpenCV has an H.264 encoder (Windows dev box), the files are complete and readable.
     for m in meta:
         cap = cv2.VideoCapture(str(meta_path.parent / m["file"]))
         if cap.isOpened():
             assert cap.get(cv2.CAP_PROP_FRAME_COUNT) > 0
         cap.release()
+    queued = rec.in_queue.qsize()
     rec.push_frame(_jpeg(1))                               # stopped: ignored
-    assert rec.in_queue.qsize() <= 1
+    assert rec.in_queue.qsize() == queued
 
 
 # ====================================================================== websocket + REST through the app
