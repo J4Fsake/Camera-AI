@@ -1,0 +1,119 @@
+# Orchestration state (parallel agent run)
+
+Run the PLAN.md tasks with background agents, at most **3 at a time**, each in its own git worktree.
+Each agent implements one task, opens a PR, rebases on `origin/main` and squash-merges it itself.
+The orchestrator (main session) only schedules, records state here, and cleans up.
+
+**Source of truth for "done":** the status column in `docs/PLAN.md` on `origin/main`.
+This file records what is in flight, PR numbers, and the procedure.
+
+## Resume after a context/token reset
+
+1. `git switch main && git pull --ff-only`.
+2. Read this file (only this file + PLAN.md's task table; no need to re-read briefs).
+3. For each row in "Runs" with state `RUNNING`: check `gh pr list --state all --head <branch>`.
+   - PR merged → mark `MERGED`, clean up its worktree (see Cleanup).
+   - PR open / no PR → the agent died: inspect the worktree (`git worktree list`), either finish it
+     in place or delete the worktree + branch and re-spawn the task.
+4. Pick the next wave from "Waves", filtered by PLAN.md dependencies all `DONE`. Spawn ≤ 3 agents with
+   the prompt template below, add rows to "Runs", commit + push this file to `main`.
+
+## Waves (dependency order)
+
+| Wave | Tasks | Notes |
+|---|---|---|
+| 1 | P0-2 | Foundation, alone. Creates shared venv. |
+| 2 | P0-3, P0-6, P4-1 | All need only P0-2. |
+| 3 | P0-4, P1-1, P1-3 | P4-2 also unblocked (needs P0-6) → fill next free slot. |
+| 4 | P0-5, P1-2, P1-4, P4-2 | |
+| 5 | P1-5, P1-6, P1-7, P3-2 | |
+| 6 | P2-1, P3-1 | |
+| 7 | P2-2, P2-5 | |
+| 8 | P2-3, P2-4 | |
+| 9 | P4-3, P5-1 | |
+| 10 | P4-4 | |
+
+Slots are filled greedily: whenever an agent finishes, start the next unblocked task.
+
+## Model / effort per task
+
+opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling, docs.
+
+| Task | Model | Effort | | Task | Model | Effort |
+|---|---|---|---|---|---|---|
+| P0-2 | opus | high | | P1-7 | opus | high |
+| P0-3 | opus | medium | | P2-1 | opus | high |
+| P0-4 | opus | high | | P2-2 | opus | high |
+| P0-5 | sonnet | high | | P2-3 | opus | high |
+| P0-6 | sonnet | high | | P2-4 | opus | high |
+| P1-1 | opus | high | | P2-5 | sonnet | high |
+| P1-2 | opus | high | | P3-1 | sonnet | high |
+| P1-3 | opus | medium | | P3-2 | sonnet | high |
+| P1-4 | opus | high | | P4-1 | sonnet | medium |
+| P1-5 | opus | high | | P4-2 | sonnet | medium |
+| P1-6 | opus | high | | P4-3 | sonnet | high |
+| | | | | P4-4 | sonnet | high |
+| | | | | P5-1 | sonnet | high |
+
+## Environment facts (shared by all agents)
+
+- Windows 10, Git Bash + PowerShell. `gh` logged in as repo owner; `main` is not protected.
+- No system Python 3.11: shared venv at `C:/Users/n21dc/.venvs/camera-ai` (created by P0-2 with
+  `uv venv --python 3.11`). Activate: `source /c/Users/n21dc/.venvs/camera-ai/Scripts/activate`.
+- Docker 29 and Node 22 are installed.
+- Worktrees have no `CameraServer/.env` and no `storage/` data (both git-ignored). Never copy or print
+  `.env` values; run with env vars / `.env.example` dummies. Model weights are tracked, so they exist.
+
+## Runs
+
+| Task | Model/effort | Branch | PR | State | Notes |
+|---|---|---|---|---|---|
+| P0-2 | opus/high | task/P0-2 | — | RUNNING | wave 1 |
+
+## Cleanup (after each merge, and at the very end)
+
+```bash
+git switch main && git pull --ff-only
+git worktree list                       # find the agent's worktree
+git worktree remove --force <path>      # only after its PR is merged
+git branch -D <branch> 2>/dev/null; git push origin --delete <branch> 2>/dev/null
+git worktree prune && git fetch --prune
+```
+
+## Agent prompt template
+
+Fill `<ID>`, `<PARALLEL>` (other tasks running at the same time and the areas they touch).
+
+```text
+You are implementing task <ID> of the Camera-AI refactor plan, alone, in an isolated git worktree
+(your current directory). Nobody will answer questions: the repo owner has granted full authority to
+decide, commit, push, open a PR and merge it. Work autonomously to completion.
+
+1. Read CLAUDE.md, docs/prompts/README.md, docs/prompts/<ID>.md, the <ID> row in docs/PLAN.md and the
+   REVIEW IDs it closes in docs/REVIEW.md. Read the real code before changing it (briefs predate it).
+2. Start a branch: git fetch origin && git switch -c task/<ID> origin/main
+3. Implement exactly the brief's scope ("Ngoài phạm vi" is the boundary). New problems found → add to
+   docs/REVIEW.md with a new ID, don't fix them.
+   Running in parallel with you: <PARALLEL>. Avoid unrelated edits to their areas to limit conflicts.
+4. Environment: see "Environment facts" in docs/ORCHESTRATION.md (shared venv path, no .env in the
+   worktree; never print or copy CameraServer/.env values). Install new deps into the shared venv and
+   pin them in CameraServer/requirements*.txt.
+5. Still forbidden even with full authority: rewriting history of main, force-pushing main, running
+   migrations against the real Supabase project, rotating secrets, deleting user data. Write the
+   steps for the user in the PR body and in the task's Changelog line instead.
+6. Verify per the brief's "Kiểm chứng". If a step cannot run (no camera, no Supabase, no GPU), say so.
+   If tests/lint exist (after P4-1): pytest and npm run lint must pass.
+7. Bookkeeping in the same branch: PLAN.md row → DONE, add one Changelog line at the END of the list
+   (`2026-MM-DD · <ID> · what changed · measured numbers`), REVIEW IDs → `FIXED (<ID>)`, update
+   CLAUDE.md if commands/architecture/API changed. Do NOT edit docs/ORCHESTRATION.md.
+8. Self-review `git diff origin/main...HEAD` for bugs and leftovers. Commit (message starts with
+   "<ID>: ", ends with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), push,
+   then `gh pr create --base main` (title "<ID>: ...", body: summary, verification done/skipped, user
+   follow-ups; end the body with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`).
+9. Merge loop: git fetch origin && git rebase origin/main (resolve conflicts; in PLAN.md/REVIEW.md
+   keep both sides, Changelog lines in date order), re-run quick checks, git push --force-with-lease,
+   then `gh pr merge <n> --squash` (no --delete-branch: main is checked out in another worktree).
+   If GitHub says not mergeable, repeat the loop. Confirm with `gh pr view <n> --json state`.
+10. Final reply (≤ 250 words): PR URL + merged state, what changed, what was verified/skipped,
+    new REVIEW IDs, follow-ups for the user.
+```

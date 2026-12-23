@@ -45,3 +45,6 @@ Clients/storage/
 # ---- Training data / checkpoints ----
 ssd-pytorch/dataset/
 ssd-pytorch/checkpoints/checkpoint_epoch_*
+
+# ---- Agent worktrees ----
+.claude/worktrees/
