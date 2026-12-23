@@ -1,30 +1,22 @@
 import os
 import cv2
 import numpy as np
-from typing import Dict, List
-from uniface import RetinaFace, ArcFace
+from typing import Dict, List, Optional
 
+from app.ai.recognizers.face_engine import FaceEngine, get_face_engine
 from app.services.file_service import FileLoader
 from app.core.config import KNOWN_FACES_PATH, KNOWN_FACE_EMBEDDINGS_PATH
 
 
 class FaceEmbeddingService:
-    def __init__(self):
-        # Models are loaded on first use so the app (and tests) can start without them.
-        self._detector = None
-        self._recognizer = None
+    def __init__(self, engine: Optional[FaceEngine] = None):
+        # Shares the process-wide FaceEngine with recognition (one model set per process). The models
+        # load on first use, so the app (and tests) can start without them.
+        self._engine = engine
 
     @property
-    def detector(self):
-        if self._detector is None:
-            self._detector = RetinaFace()
-        return self._detector
-
-    @property
-    def recognizer(self):
-        if self._recognizer is None:
-            self._recognizer = ArcFace()
-        return self._recognizer
+    def engine(self) -> FaceEngine:
+        return self._engine or get_face_engine()
 
     def embedding(self, camera_id: str, person_name: str) -> str:
         faces_dir = os.path.join(KNOWN_FACES_PATH, camera_id, person_name)
@@ -50,27 +42,18 @@ class FaceEmbeddingService:
             if img is None:
                 continue
 
-            faces = self.detector.detect(img)
-            if not faces:
+            face = self.engine.detect_largest(img)
+            if face is None:
                 continue
 
-            face = max(
-                faces,
-                key=lambda f: (f["bbox"][2] - f["bbox"][0]) *
-                              (f["bbox"][3] - f["bbox"][1])
-            )
-
-            emb = self.recognizer.get_normalized_embedding(
-                img,
-                face["landmarks"]
-            ).astype(np.float32)
+            emb = self.engine.embed(img, face.landmarks)
 
             emb_path = os.path.join(
                 person_emb_dir,
                 f"{os.path.splitext(file)[0]}.npy"
             )
 
-            np.save(emb_path, emb[0])
+            np.save(emb_path, emb)
             has_valid_embedding = True
 
         # ❌ Không còn ảnh hợp lệ → xóa toàn bộ embedding

@@ -221,15 +221,17 @@ async def upload_known_faces(
         with open(file_path, "xb") as buffer:
             buffer.write(data)
 
-    # Face Embedding
+    # Face Embedding (seconds of ONNX work: off the event loop, or every stream stalls meanwhile)
     face_embedding_service = request.app.state.face_embedding_service
     try:
-        face_embedding_service.embedding(
+        await run_in_threadpool(
+            face_embedding_service.embedding,
             camera_id=camera_id,
             person_name=album_name
         )
 
-        update_known_faces(
+        await run_in_threadpool(
+            update_known_faces,
             request=request,
             camera_id=camera_id,
             person_name=album_name

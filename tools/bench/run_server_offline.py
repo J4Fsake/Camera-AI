@@ -41,6 +41,10 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--ai", choices=["on", "off"], default="off",
                     help="person detection + face recognition flags for every camera")
+    ap.add_argument("--face", choices=["on", "off"], default=None,
+                    help="override the face recognition flag (default: same as --ai)")
+    ap.add_argument("--gallery", default=None,
+                    help="dir with known_faces/ and known_face_embeddings/ copied into the data dir")
     ap.add_argument("--device-token", default=DEFAULT_DEVICE_TOKEN, help="device token accepted for every camera")
     ap.add_argument("--jwt-secret", default=DEFAULT_JWT_SECRET, help="HS256 secret for user JWTs (bench only)")
     ap.add_argument("--no-zone", action="store_true", help="do not define a restricted zone")
@@ -49,6 +53,10 @@ def main() -> None:
 
     data_dir = Path(args.data_dir) if args.data_dir else Path(tempfile.mkdtemp(prefix="camera-bench-"))
     data_dir.mkdir(parents=True, exist_ok=True)
+    if args.gallery:
+        for sub in ("known_faces", "known_face_embeddings"):
+            if (Path(args.gallery) / sub).is_dir():
+                shutil.copytree(Path(args.gallery) / sub, data_dir / sub, dirs_exist_ok=True)
 
     # ---- environment: dummy Supabase, no senders, scratch storage ----
     env = {
@@ -85,6 +93,7 @@ def main() -> None:
 
     device_hash = hashlib.sha256(args.device_token.encode()).hexdigest()
     ai = args.ai == "on"
+    face = ai if args.face is None else args.face == "on"
 
     CameraRepository.get_owner_id = staticmethod(lambda camera_id: BENCH_USER_ID)
     CameraRepository.get_device_token_hash = staticmethod(lambda camera_id: device_hash)
@@ -93,7 +102,7 @@ def main() -> None:
     CameraRepository.get_user_id = staticmethod(lambda camera_id: BENCH_USER_ID)
     CameraRepository.set_online = staticmethod(lambda camera_id, online: True)  # P1-2 is_online sync
     CameraRepository.get_state_of_camera = staticmethod(
-        lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai})
+        lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai and face})
     NotificationAccountRepository.get_by_user_id = staticmethod(
         lambda user_id: [{"type": "gmail", "value": "bench@example.invalid"}])
     RestrictedZoneRepository.get_by_camera_id = staticmethod(
@@ -105,7 +114,7 @@ def main() -> None:
     import uvicorn
     import app.main  # noqa: F401  (builds the singletons after the stubs are in place)
 
-    print(f"[offline-server] ai={args.ai} device_token={args.device_token!r} data={data_dir}", flush=True)
+    print(f"[offline-server] ai={args.ai} face={face} device_token={args.device_token!r} data={data_dir}", flush=True)
     try:
         uvicorn.run(app.main.app, host=args.host, port=args.port, log_level="warning")
     finally:

@@ -38,6 +38,13 @@ STAGE_SECONDS = Histogram(
     "pipeline_stage_seconds", "Time spent per pipeline stage", ["stage"], buckets=_STAGE_BUCKETS
 )
 
+# ---- Face recognition (async FaceWorker, shared by all cameras) ----
+# The "face" stage of pipeline_stage_seconds is observed on the worker thread (detect+embed+match).
+FACE_QUEUE_DEPTH = Gauge("face_queue_depth", "Face crops waiting for the FaceWorker pool")
+FACE_DROPPED = Counter(
+    "face_dropped_total", "Face crops dropped because the FaceWorker queue was full", ["camera"]
+)
+
 # ---- MJPEG viewers ----
 MJPEG_VIEWERS = Gauge("mjpeg_viewers", "Open MJPEG connections", ["camera"])
 MJPEG_FRAMES_SENT = Counter("mjpeg_frames_sent_total", "MJPEG frames yielded to viewers", ["camera"])

@@ -322,7 +322,6 @@ def stub_recorder_env(tmp_path, monkeypatch):
     owners = {CAM_A: USER_A}
     monkeypatch.setattr(ss, "Yolo_Detect", Dummy)
     monkeypatch.setattr(ss, "ByteTrackTracker", Dummy)
-    monkeypatch.setattr(ss, "FaceRecognizer", Dummy)
     monkeypatch.setattr(ss, "RECORDINGS_PATH", str(tmp_path))
     monkeypatch.setattr(ss.CameraRepository, "get_user_id", staticmethod(lambda cid: owners.get(cid)))
     monkeypatch.setattr(ss.CameraRepository, "get_state_of_camera", staticmethod(lambda cid: None))

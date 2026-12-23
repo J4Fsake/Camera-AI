@@ -17,11 +17,12 @@ from app.core.metrics import (
 from app.services.frame_hub import FrameHub
 from app.services.recorder_lifecycle import RecorderLifecycle, RecorderState
 from app.utils.frame_drawer import FrameDrawer
-from app.ai.recognizers.uniface_recognizer import FaceRecognizer
+from app.ai.recognizers.face_gallery import FaceGallery
 
 from app.ai.detectors.yolo_detector import Yolo_Detect
 from app.ai.trackers.bytetrack_tracker import ByteTrackTracker
 
+from app.services.face_worker import FaceJob, IdentityPolicy, TrackIdentity, get_face_worker
 from app.services.file_service import FileLoader
 from app.services.intrusion_service import IntrusionManager
 from app.services.notification_service import NotificationService
@@ -42,7 +43,7 @@ class StreamRecorder:
     """
 
     def __init__(self, camera_id: str,
-                 frame_skip=None, rotate_seconds=60, fixed_fps=15, clock=time.monotonic):
+                 frame_skip=None, rotate_seconds=60, fixed_fps=15, clock=time.monotonic, face_worker=None):
 
         self.camera_id = camera_id
         self.user_id = CameraRepository.get_user_id(camera_id)
@@ -77,19 +78,23 @@ class StreamRecorder:
         self.zone_update_requested = True
 
         # -----------------------------
-        # Face Recognition
+        # Face Recognition (async, see services/face_worker.py)
         # -----------------------------
+        # Models live in the process-wide FaceEngine used by the shared FaceWorker; the recorder only
+        # holds an immutable gallery (swapped atomically on update) and per-track identity state.
         self.face_recognition_service = None
-        self.known_face_embeddings = {}
-        self.recognizer = FaceRecognizer({}, threshold=0.5)
-        self.embedding_update_requested = True
-
-        # Track → identity
-        self.track_identities = {}        # {track_id: {name, score}}
-        self.track_last_seen = {}         # {track_id: timestamp}
-        self.identity_timeout = 1.0       # seconds
-        self.identity_retry_interval = 2.0
-        self.identity_last_try = {}
+        self.face_worker = face_worker or get_face_worker()
+        self.face_policy = IdentityPolicy(
+            max_attempts=settings.face_max_attempts, retry_interval=settings.face_retry_interval,
+        )
+        self.face_min_box_px = settings.face_min_box_px
+        # Guards gallery, _face_tracks and _face_generation. Lock order: state_lock -> _face_lock
+        # (never take state_lock while holding _face_lock). FaceWorker callbacks take only _face_lock.
+        self._face_lock = threading.Lock()
+        self.gallery = FaceGallery.empty()
+        self._face_tracks: dict[int, TrackIdentity] = {}
+        self._face_generation = 0  # bumped on every reset; results of older jobs are discarded
+        self.identity_timeout = 1.0       # seconds a vanished track keeps its identity
 
         self.face_recognition_enabled = None
         self.person_detection_enabled = None
@@ -241,6 +246,7 @@ class StreamRecorder:
                 self._finalize_segment()
                 tracked = []
                 self.tracker.reset()
+                self._reset_face_state()  # track ids restart after a tracker reset
 
             try:
                 item = self.in_queue.get(timeout=0.5)
@@ -313,94 +319,24 @@ class StreamRecorder:
                         self.polygons = polygons
                         self.zone_update_requested = False
 
-                # Reload embeddings → recreate recognizer (IMMUTABLE)
-                with self.state_lock:
-                    emb_need_update = self.embedding_update_requested
-                    known_embeddings = self.known_face_embeddings
-
-                if emb_need_update:
-                    recognizer = FaceRecognizer(known_embeddings, threshold=0.5)
-
-                    with self.state_lock:
-                        self.recognizer = recognizer
-                        self.embedding_update_requested = False
-
                 # -----------------------------
                 # Intrusion
                 # -----------------------------
                 events = self.intrusion_mgr.process(tracked, self.polygons) if is_detect_frame else []
                 for e in events:
                     tid = e["track_id"]
-                    e["identity"] = self.track_identities.get(
-                        tid, {"name": "Unknown", "score": 0.0}
-                    )
+                    with self._face_lock:
+                        e["identity"] = self.face_policy.identity(self._face_tracks.get(tid))
                     e["frame"] = frame.copy()
                     self.event_queue.put(e)
 
                 # -----------------------------
-                # Draw + Face recognition
+                # Face recognition (async, never waits) + draw
                 # -----------------------------
-                now = time.time()
-                current_ids = set()
-
-                for track in tracked:
-                    x1, y1, x2, y2 = track.bbox
-                    track_id = track.track_id
-                    current_ids.add(track_id)
-
-                    self.track_last_seen[track_id] = now
-
-                    w, h = x2 - x1, y2 - y1
-                    if w < 40 or h < 40:
-                        continue
-
-                    if fr_enabled and is_detect_frame:
-                        last_try = self.identity_last_try.get(track_id, 0)
-
-                        need_recognize = (
-                            track_id not in self.track_identities or
-                            (
-                                self.track_identities[track_id]["name"] == "Unknown"
-                                and now - last_try > self.identity_retry_interval
-                            )
-                        )
-
-                        if need_recognize:
-                            with stage_timer("face"):
-                                person = self.recognizer.recognize_face_in_bbox(
-                                    frame, (x1, y1, x2, y2)
-                                )
-
-                            self.identity_last_try[track_id] = now
-
-                            if person:
-                                self.track_identities[track_id] = person
-                            elif track_id not in self.track_identities:
-                                # cache Unknown để KHÔNG gọi lại mỗi frame
-                                self.track_identities[track_id] = {
-                                    "name": "Unknown",
-                                    "score": 0.0
-                                }
-
-
-                    if fr_enabled:
-                        identity = self.track_identities.get(
-                            track_id, {"name": "Unknown", "score": 0.0}
-                        )
-                    else:
-                        identity = {"name": "FR-OFF", "score": 0.0}
-
-                    label = f'{identity["name"]} | ID:{track_id}'
-                    with stage_timer("draw"):
+                labelled = self._face_step(frame, tracked, fr_enabled, is_detect_frame)
+                with stage_timer("draw"):
+                    for track, label in labelled:
                         self.drawer.draw_track(frame, track, label)
-
-                # -----------------------------
-                # Cleanup disappeared tracks (with timeout)
-                # -----------------------------
-                for tid, ts in list(self.track_last_seen.items()):
-                    if now - ts > self.identity_timeout:
-                        self.track_last_seen.pop(tid, None)
-                        self.track_identities.pop(tid, None)
 
             with stage_timer("draw"):
                 self.drawer.draw_fps(frame, self.avg_fps)
@@ -408,6 +344,76 @@ class StreamRecorder:
 
             self.frame_id += 1
             self._publish(frame)
+
+    # ==============================================================
+    # Face recognition (async)
+    # ==============================================================
+    def _face_step(self, frame, tracked, fr_enabled, is_detect_frame):
+        """Submit crops of eligible tracks to the FaceWorker and return ``[(track, label)]`` to draw.
+
+        Never blocks: ``FaceWorker.submit`` is ``put_nowait`` and results arrive later through
+        ``_on_face_result``. Crops are copied because ``frame`` is drawn on afterwards.
+        """
+        now = time.time()
+        labelled = []
+        with self._face_lock:
+            gallery = self.gallery
+            generation = self._face_generation
+            for track in tracked:
+                x1, y1, x2, y2 = track.bbox
+                tid = track.track_id
+                st = self._face_tracks.get(tid)
+                if st is None:
+                    st = self._face_tracks[tid] = TrackIdentity()
+                st.last_seen = now
+
+                if x2 - x1 < self.face_min_box_px or y2 - y1 < self.face_min_box_px:
+                    continue
+
+                if not fr_enabled:
+                    labelled.append((track, f"FR-OFF | ID:{tid}"))
+                    continue
+
+                if gallery.is_empty:
+                    # Nobody to match against: every face would be Unknown, skip the models.
+                    labelled.append((track, f"Unknown | ID:{tid}"))
+                    continue
+
+                if is_detect_frame and self.face_policy.should_submit(st, now):
+                    h, w = frame.shape[:2]
+                    crop = frame[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+                    if crop.size:
+                        self.face_policy.mark_submitted(st, now)
+                        job = FaceJob(self.camera_id, tid, crop.copy(), now, gallery,
+                                      self._on_face_result, generation)
+                        if not self.face_worker.submit(job):
+                            self.face_policy.mark_dropped(st)
+
+                labelled.append((track, f"{self.face_policy.label(st)} | ID:{tid}"))
+
+            # Forget tracks that vanished (late results for them are then ignored).
+            for tid, st in list(self._face_tracks.items()):
+                if now - st.last_seen > self.identity_timeout:
+                    del self._face_tracks[tid]
+        return labelled
+
+    def _on_face_result(self, job, result):
+        """FaceWorker callback (worker thread)."""
+        with self._face_lock:
+            if job.token != self._face_generation:
+                return  # gallery swapped or recognition reset since the crop was taken
+            st = self._face_tracks.get(job.track_id)
+            if st is None:
+                return  # track is gone
+            self.face_policy.add_result(st, result, time.time())
+
+    def _reset_face_state(self, gallery=None):
+        """Forget every track identity (and optionally swap in a new gallery) atomically."""
+        with self._face_lock:
+            if gallery is not None:
+                self.gallery = gallery
+            self._face_generation += 1
+            self._face_tracks.clear()
 
     # ==============================================================
     # EVENT WORKER
@@ -463,15 +469,9 @@ class StreamRecorder:
 
 
     def update_embeddings(self):
+        """Swap in the camera's current gallery. No model reload: the stream does not stall."""
         if self.face_recognition_service:
-            self.known_face_embeddings = (
-                self.face_recognition_service.get_embeddings(self.camera_id)
-            )
-            self.track_identities.clear()
-            self.track_last_seen.clear()
-            
-            with self.state_lock:
-                self.embedding_update_requested = True
+            self._reset_face_state(self.face_recognition_service.get_gallery(self.camera_id))
 
 
     def set_face_recognition(self, enabled: bool):
@@ -482,9 +482,8 @@ class StreamRecorder:
 
             self.face_recognition_enabled = enabled
 
-            if not enabled:
-                self.track_identities.clear()
-                self.identity_last_try.clear()
+        if not enabled:
+            self._reset_face_state()
 
 
     def set_person_detection(self, enabled: bool):
@@ -494,10 +493,8 @@ class StreamRecorder:
             if not enabled:
                 self.face_recognition_enabled = False
 
-                # clear state
-                self.track_identities.clear()
-                self.identity_last_try.clear()
-                self.track_last_seen.clear()
+        if not enabled:
+            self._reset_face_state()
 
 
     def get_state_of_camera(self):

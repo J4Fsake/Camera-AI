@@ -42,7 +42,7 @@ def _default_online_writer(camera_id: str, online: bool) -> None:
 
 
 class CameraManager:
-    def __init__(self, zone_service, face_recognition_service, *,
+    def __init__(self, zone_service, face_recognition_service, face_worker=None, *,
                  recorder_factory: Optional[Callable] = None,
                  idle_timeout: Optional[float] = None,
                  evict_after: Optional[float] = None,
@@ -54,6 +54,7 @@ class CameraManager:
         self.lock = threading.Lock()
         self.zone_service = zone_service
         self.face_recognition_service = face_recognition_service
+        self.face_worker = face_worker  # None = process-wide default (services/face_worker.py)
         self._factory = recorder_factory or self._build_recorder
         self.idle_timeout = float(idle_timeout if idle_timeout is not None else settings.recorder_idle_timeout_seconds)
         self.evict_after = float(evict_after if evict_after is not None else settings.recorder_evict_after_seconds)
@@ -71,7 +72,7 @@ class CameraManager:
 
     # ------------------------------------------------------------------ creation / lookup
     def _build_recorder(self, camera_id: str):
-        r = StreamRecorder(camera_id, clock=self._clock)
+        r = StreamRecorder(camera_id, clock=self._clock, face_worker=self.face_worker)
         try:
             r.zone_service = self.zone_service
             r.face_recognition_service = self.face_recognition_service
