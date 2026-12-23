@@ -91,7 +91,7 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P2-1 | opus/high | task/P2-1 | #16 | MERGED | wave 6. MediaMTX 1.23.0; ingest 3.23→0.70 Mbit/s. USER STEPS: MEDIAMTX_HOOK_SECRET, MEDIAMTX_INTERNAL_PASSWORD (PR #16) |
 | P2-2 | opus/high | task/P2-2 | #18 | MERGED | wave 7. Worker + Redis 8.10.2; zone update <230 ms. TEMP dual event path (WORKER_LOCAL_EVENT_DELIVERY) → P2-3 removes. New BUG-22, BUG-23 |
 | P2-3 | opus/high | task/P2-3 | #21 | MERGED | wave 8. Consumer group + DLQ, 0 lost/0 dup over kills (ADR 0005). USER STEPS: notification_log migration, run event-consumer, drop WORKER_LOCAL_EVENT_DELIVERY. New BUG-26, OPS-11 |
-| P5-1 | sonnet/high | task/P5-1 | — | RUNNING | wave 9 |
+| P5-1 | sonnet/high | task/P5-1 | #23 | MERGED | wave 9. Mocked Claude only (no key, no cost); ADR 0006. USER STEPS: migration, ANTHROPIC_API_KEY, AI_DESCRIBE_ENABLED, per-camera opt-in. New SEC-11, BUG-27 |
 | P2-4 | opus/high | task/P2-4 | #22 | MERGED | wave 8. Glass-to-glass MJPEG 100→WebRTC 52 ms p50; BUG-22 fixed. USER STEPS: MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS, ports 8189/8889/8888. New PERF-11, OPS-12 |
 | P4-3 | sonnet/high | task/P4-3 | — | RUNNING | wave 9 |
 | P2-5 | sonnet/high | task/P2-5 | #20 | MERGED | wave 7. VITE_API_BASE_URL (ADR 0004). USER STEPS: camera_columns migration, VITE_API_BASE_URL. New BUG-24, BUG-25 |
