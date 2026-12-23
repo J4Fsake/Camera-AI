@@ -150,6 +150,17 @@ Sign up, then **Dashboard → add a camera**. Open the camera: its UUID is the l
    pipelines for cameras that have it on) and save. Face recognition is the switch below it.
 3. Optional: add notification accounts under Profile, and draw a restricted zone on the camera page.
 
+### Deploying the website (Vercel)
+
+`Website/pi-cam-dash/vercel.json` builds the Vite app and rewrites every path to `index.html` (SPA routes).
+From `Website/pi-cam-dash/`: `vercel link`, add `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`
+(type *config*: it is public) and `VITE_API_BASE_URL` with `vercel env add`, then `vercel deploy --prod`.
+Afterwards add the site's origin to `CORS_ORIGINS` in `.env` (restart the API), and in Supabase →
+Authentication → URL Configuration set the Site URL to the site and allow `<site>/**` as a redirect URL
+(sign-up confirmation and password reset links). `VITE_API_BASE_URL` must be an address the *browser* can
+reach: `http://localhost:8000` only works on the machine that runs the server; for other devices publish the
+API over HTTPS (reverse proxy or tunnel) and redeploy with that URL.
+
 ### 5. Start a camera
 
 ```bash
