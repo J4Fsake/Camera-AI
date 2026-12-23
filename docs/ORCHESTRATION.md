@@ -72,7 +72,8 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P0-3 | opus/medium | task/P0-3 | #4 | MERGED | wave 2; cleaned up. New BUG-13, BUG-14 |
 | P0-6 | sonnet/high | task/P0-6 | #5 | MERGED | wave 2; cleaned up. Baseline in BENCHMARKS.md. New PERF-8, OPS-7 |
 | P1-1 | opus/high | task/P1-1 | — | RUNNING | wave 3 |
-| P1-3 | opus/medium | task/P1-3 | — | RUNNING | wave 3 |
+| P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3; cleaned up. S3 11.4→14.2 fps. New BUG-16 |
+| P1-4 | opus/high | task/P1-4 | — | RUNNING | wave 4 |
 | P0-4 | opus/high | task/P0-4 | #6 | MERGED | wave 3; cleaned up. USER STEPS: apply 2 migrations, new .env keys (see PR #6). New SEC-9, BUG-15, OPS-8 |
 | P0-5 | sonnet/high | task/P0-5 | — | RUNNING | wave 4; function written, NOT deployed (user step) |
 | P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2; cleaned up. CI live: later PRs must wait for checks |
