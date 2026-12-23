@@ -24,6 +24,8 @@ class IntrusionManager:
         self.anchor = anchor
         self._clock = clock
         self.tracking_state = {}
+        # track_id -> ids (or names) of the zones its anchor point was in at the last process() call
+        self.current_zones: dict = {}
 
     def _now(self) -> float:
         return self._clock() if self._clock is not None else time.time()
@@ -37,18 +39,21 @@ class IntrusionManager:
     def reset(self):
         """Forget every track (call it whenever the tracker is reset: ids restart from 1, BUG-16)."""
         self.tracking_state.clear()
+        self.current_zones = {}
 
     def process(self, tracked_objects: list[Track], polygons):
         now = self._now()
         events = []
 
         active_track_ids = set()
+        current_zones = {}
 
         for obj in tracked_objects:
             track_id = obj.track_id
             active_track_ids.add(track_id)
 
             hit_zones = PolygonUtils.find_polygons_contains_point(self.anchor_point(obj.bbox), polygons)
+            current_zones[track_id] = [z.get("id") or z.get("name") for z in hit_zones]
 
             event = self._update_state(track_id, hit_zones, now)
             if event:
@@ -57,6 +62,7 @@ class IntrusionManager:
 
         # Cleanup track IDs không còn trong frame
         self._cleanup_inactive(active_track_ids, now)
+        self.current_zones = current_zones
 
         return events
 
