@@ -3,7 +3,7 @@
 Starts the offline server (run_server_offline.py), the camera simulator and the viewer simulators,
 samples the server process with psutil and /metrics before/after the measurement window, and prints
 the result.  Use --server-url to benchmark an already running server instead (then no CPU/RSS
-sampling unless --server-pid is given, and the camera must accept --password).
+sampling unless --server-pid is given; pass --camera-ids, --device-token and --access-token).
 
     python tools/bench/run_bench.py --scenario S2 --duration 60 --video C:/path/video.mp4
 """
@@ -21,7 +21,14 @@ from pathlib import Path
 import httpx
 import psutil
 
-from bench_common import histogram_quantiles, metric_sum, parse_metrics
+from bench_common import (
+    DEFAULT_DEVICE_TOKEN,
+    DEFAULT_JWT_SECRET,
+    bench_camera_id,
+    histogram_quantiles,
+    metric_sum,
+    parse_metrics,
+)
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -104,7 +111,12 @@ def main():
     ap.add_argument("--fps", type=float, default=15.0)
     ap.add_argument("--size", default="640x360")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--password", default="bench")
+    ap.add_argument("--device-token", default=os.environ.get("CAMERA_DEVICE_TOKEN", DEFAULT_DEVICE_TOKEN),
+                    help="device token for the camera simulators (offline server: any camera accepts the default)")
+    ap.add_argument("--jwt-secret", default=DEFAULT_JWT_SECRET, help="offline server: HS256 secret for user JWTs")
+    ap.add_argument("--access-token", default=os.environ.get("SUPABASE_ACCESS_TOKEN"),
+                    help="real server: Supabase access token of the cameras' owner")
+    ap.add_argument("--camera-ids", help="real server: comma-separated camera UUIDs (at least the scenario's count)")
     ap.add_argument("--server-url", help="use this already running server (http://host:port)")
     ap.add_argument("--server-pid", type=int, help="PID to sample when --server-url is used")
     ap.add_argument("--metrics-token", help="bearer token for /metrics, if the server requires one")
@@ -116,7 +128,12 @@ def main():
     n_cam, viewers_per_cam, ai = SCENARIOS[args.scenario]
     base = args.server_url or f"http://127.0.0.1:{args.port}"
     ws_base = base.replace("http://", "ws://").replace("https://", "wss://")
-    cam_ids = [f"bench-cam-{i + 1}" for i in range(n_cam)]
+    if args.camera_ids:
+        cam_ids = args.camera_ids.split(",")[:n_cam]
+        if len(cam_ids) < n_cam:
+            sys.exit(f"--camera-ids needs {n_cam} id(s) for {args.scenario}")
+    else:
+        cam_ids = [bench_camera_id(i + 1) for i in range(n_cam)]
     tmp = Path(tempfile.mkdtemp(prefix="bench-run-"))
     procs: list[subprocess.Popen] = []
     server_proc = None
@@ -126,7 +143,8 @@ def main():
         if not args.server_url:
             server_proc = subprocess.Popen(
                 [py, str(HERE / "run_server_offline.py"), "--ai", "on" if ai else "off",
-                 "--port", str(args.port), "--password", args.password],
+                 "--port", str(args.port), "--device-token", args.device_token,
+                 "--jwt-secret", args.jwt_secret],
                 cwd=REPO / "CameraServer")
             procs.append(server_proc)
             pid = server_proc.pid
@@ -138,7 +156,8 @@ def main():
 
         cams_stats = tmp / "cams.json"
         cams = subprocess.Popen(
-            [py, str(HERE / "sim_cameras.py"), "--n", str(n_cam), "--video", args.video,
+            [py, str(HERE / "sim_cameras.py"), "--camera-ids", ",".join(cam_ids), "--token", args.device_token,
+             "--video", args.video,
              "--start-sec", str(args.start_sec), "--fps", str(args.fps), "--size", args.size,
              "--server", ws_base, "--duration", str(args.warmup + args.duration + 2),
              "--stats", str(cams_stats)], cwd=HERE)
@@ -157,9 +176,11 @@ def main():
         for cid in cam_ids if viewers_per_cam else []:
             path = tmp / f"view-{cid}.json"
             view_stats.append(path)
+            viewer_auth = (["--access-token", args.access_token] if args.access_token
+                           else ["--jwt-secret", args.jwt_secret])
             procs.append(subprocess.Popen(
                 [py, str(HERE / "sim_viewers.py"), "--m", str(viewers_per_cam), "--camera-id", cid,
-                 "--password", args.password, "--server", base, "--duration", str(args.duration),
+                 *viewer_auth, "--server", base, "--duration", str(args.duration),
                  "--stats", str(path)], cwd=HERE))
         time.sleep(3)  # let viewers connect before the window starts
 

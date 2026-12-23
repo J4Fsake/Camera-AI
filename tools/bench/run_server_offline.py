@@ -2,12 +2,15 @@
 
 Nothing in ``CameraServer/app`` is changed: before importing the app this script
   * puts a fake ``app.database.supabase_client`` in ``sys.modules`` (any real call raises),
-  * monkeypatches the repositories (camera password, feature flags, zones, notification accounts),
+  * monkeypatches the repositories (camera owner, device token, feature flags, zones, roles,
+    notification accounts),
   * monkeypatches ``Notification.send_email_image/send_telegram_image`` to no-ops,
   * overrides every credential-bearing setting via environment variables, so a real
     ``CameraServer/.env`` is never used to talk to Supabase, Gmail or Telegram.
 
-Any camera id is accepted; its stream password is ``--password`` (default "bench").
+Auth (P0-4) stays on, with bench credentials: every UUID camera exists, is owned by
+``bench_common.BENCH_USER_ID`` and accepts the device token ``--device-token`` (default
+"bench-device-token"); user JWTs are HS256-signed with ``--jwt-secret`` (sim_viewers.py mints them).
 
     python tools/bench/run_server_offline.py --ai on --port 8000
 """
@@ -23,6 +26,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SERVER_DIR = REPO / "CameraServer"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bench_common import BENCH_USER_ID, DEFAULT_DEVICE_TOKEN, DEFAULT_JWT_SECRET, OFFLINE_SUPABASE_URL  # noqa: E402
 
 # Central rectangle (normalised 0-1): people walking through the middle trigger intrusion events.
 ZONE = {"id": "bench-zone", "name": "bench",
@@ -35,7 +41,8 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--ai", choices=["on", "off"], default="off",
                     help="person detection + face recognition flags for every camera")
-    ap.add_argument("--password", default="bench", help="stream password accepted for every camera")
+    ap.add_argument("--device-token", default=DEFAULT_DEVICE_TOKEN, help="device token accepted for every camera")
+    ap.add_argument("--jwt-secret", default=DEFAULT_JWT_SECRET, help="HS256 secret for user JWTs (bench only)")
     ap.add_argument("--no-zone", action="store_true", help="do not define a restricted zone")
     ap.add_argument("--data-dir", default=None, help="recordings / snapshots go here (default: temp dir)")
     args = ap.parse_args()
@@ -45,8 +52,10 @@ def main() -> None:
 
     # ---- environment: dummy Supabase, no senders, scratch storage ----
     env = {
-        "SUPABASE_URL": "http://offline.invalid", "SUPABASE_KEY": "offline",
-        "VITE_SUPABASE_URL": "http://offline.invalid", "VITE_SUPABASE_PUBLISHABLE_KEY": "offline",
+        "SUPABASE_URL": OFFLINE_SUPABASE_URL, "SUPABASE_KEY": "offline",
+        "VITE_SUPABASE_URL": OFFLINE_SUPABASE_URL, "VITE_SUPABASE_PUBLISHABLE_KEY": "offline",
+        "SUPABASE_SERVICE_ROLE_KEY": "", "SUPABASE_JWT_SECRET": args.jwt_secret,
+        "SUPABASE_JWT_ISSUER": "", "SUPABASE_JWKS_URL": "", "STREAM_TOKEN_SECRET": "",
         "GMAIL_USER": "", "GMAIL_APP_PASSWORD": "", "TELEGRAM_BOT_TOKEN": "",
         "gmail": "", "app_password": "", "telegram_bot_token": "",
         "METRICS_TOKEN": "", "LOG_LEVEL": "WARNING",
@@ -71,14 +80,17 @@ def main() -> None:
     from app.database.repositories.camera_repository import CameraRepository
     from app.database.repositories.notification_account_repository import NotificationAccountRepository
     from app.database.repositories.restricted_zone_repository import RestrictedZoneRepository
+    from app.database.repositories.user_role_repository import UserRoleRepository
     from app.utils.notification import Notification
 
-    pw_hash = hashlib.sha256(args.password.encode()).hexdigest()
+    device_hash = hashlib.sha256(args.device_token.encode()).hexdigest()
     ai = args.ai == "on"
 
-    CameraRepository.get_camera_by_id = staticmethod(
-        lambda camera_id: types.SimpleNamespace(data={"id": camera_id, "password": pw_hash}))
-    CameraRepository.get_user_id = staticmethod(lambda camera_id: "bench-user")
+    CameraRepository.get_owner_id = staticmethod(lambda camera_id: BENCH_USER_ID)
+    CameraRepository.get_device_token_hash = staticmethod(lambda camera_id: device_hash)
+    CameraRepository.set_device_token_hash = staticmethod(lambda camera_id, token_hash: True)
+    UserRoleRepository.is_admin = staticmethod(lambda user_id: False)
+    CameraRepository.get_user_id = staticmethod(lambda camera_id: BENCH_USER_ID)
     CameraRepository.get_state_of_camera = staticmethod(
         lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai})
     NotificationAccountRepository.get_by_user_id = staticmethod(
@@ -92,7 +104,7 @@ def main() -> None:
     import uvicorn
     import app.main  # noqa: F401  (builds the singletons after the stubs are in place)
 
-    print(f"[offline-server] ai={args.ai} password={args.password!r} data={data_dir}", flush=True)
+    print(f"[offline-server] ai={args.ai} device_token={args.device_token!r} data={data_dir}", flush=True)
     try:
         uvicorn.run(app.main.app, host=args.host, port=args.port, log_level="warning")
     finally:

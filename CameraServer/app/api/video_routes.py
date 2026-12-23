@@ -2,8 +2,11 @@ import shutil
 from typing import Optional
 from pydantic import BaseModel
 from fastapi.responses import FileResponse
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials
 
+from app.core.auth import CameraGuard, authenticate_bearer, bearer_scheme, camera_guard
+from app.core.tokens import TokenError, WrongCameraError, verify_viewer_token
 
 from app.core.config import RECORDINGS_PATH
 from app.core.storage import (
@@ -25,7 +28,8 @@ class CameraIdRequest(BaseModel):
 
 
 @router.post("/video_days")
-def list_video_days(data: CameraIdRequest):
+def list_video_days(data: CameraIdRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     with bad_request_on_invalid_path():
         cam_dir = safe_join(RECORDINGS_PATH, validate_camera_id(data.camera_id))
 
@@ -51,7 +55,8 @@ def _day_dir(camera_id: Optional[str], day: str):
 
 
 @router.post("/video_day_detail")
-def video_day_detail(data: VideoDayDetailRequest):
+def video_day_detail(data: VideoDayDetailRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     with bad_request_on_invalid_path():
         meta_path = _day_dir(data.camera_id, data.day) / "meta.json"
 
@@ -68,12 +73,38 @@ def video_day_detail(data: VideoDayDetailRequest):
     }
 
 
+def _authorize_playback(
+    request: Request, camera_id: str, token: Optional[str], credentials: Optional[HTTPAuthorizationCredentials]
+) -> None:
+    if token:
+        try:
+            verify_viewer_token(token, "playback", camera_id)
+        except WrongCameraError:
+            raise HTTPException(status_code=403, detail="Token is not valid for this camera")
+        except TokenError:
+            raise HTTPException(status_code=401, detail="Invalid or expired playback token")
+        return
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="Not authenticated", headers={"WWW-Authenticate": "Bearer"})
+    user = authenticate_bearer(credentials.credentials)
+    request.app.state.camera_access.authorize(user, camera_id)
+
+
 @router.get("/play_video")
-def play_video(camera_id: str, filename: str):
+def play_video(
+    request: Request,
+    camera_id: str,
+    filename: str,
+    token: Optional[str] = None,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+):
     """``filename`` is ``<YYYY-MM-DD>/record_HHMMSS.mp4`` (what the website sends).
 
-    Starlette's FileResponse answers HTTP Range requests, so the browser can seek.
+    Auth: ``?token=`` from ``POST /cameras/{id}/playback-token`` (for ``<video src>``), or the
+    user's ``Authorization: Bearer`` JWT. Starlette's FileResponse answers HTTP Range requests,
+    so the browser can seek.
     """
+    _authorize_playback(request, camera_id, token, credentials)
     with bad_request_on_invalid_path():
         day, sep, name = filename.replace("\\", "/").partition("/")
         if not sep:
@@ -92,7 +123,8 @@ def play_video(camera_id: str, filename: str):
 
 
 @router.post("/videos/delete")
-def delete_video(data: VideoDayDetailRequest):
+def delete_video(data: VideoDayDetailRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     with bad_request_on_invalid_path():
         folder_path = _day_dir(data.camera_id, data.day)
 

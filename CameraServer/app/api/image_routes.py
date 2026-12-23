@@ -8,8 +8,11 @@ import cv2
 import numpy as np
 from pydantic import BaseModel
 from fastapi.responses import FileResponse
-from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, Request, HTTPException, UploadFile, File, Form
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+
+from app.core.auth import CameraGuard, camera_guard, camera_owner
 
 
 from app.services.file_service import FileLoader
@@ -63,7 +66,8 @@ def _zip_response(folder: Path, download_name: str) -> FileResponse:
 
 
 @router.post("/image_days")
-def list_image_days(data: CameraIdRequest):
+def list_image_days(data: CameraIdRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     with bad_request_on_invalid_path():
         cam_dir = safe_join(SAVED_IMAGES_PATH, validate_camera_id(data.camera_id))
 
@@ -78,7 +82,7 @@ def list_image_days(data: CameraIdRequest):
 
 
 @router.get("/get_images/{camera_id}/{day}")
-def stream_images(camera_id: str, day: str):
+def stream_images(day: str, camera_id: str = Depends(camera_owner)):
     with bad_request_on_invalid_path():
         folder = safe_join(SAVED_IMAGES_PATH, validate_camera_id(camera_id), validate_day(day))
 
@@ -86,7 +90,8 @@ def stream_images(camera_id: str, day: str):
 
 
 @router.post("/images/delete")
-def delete_image(data: ImageRequest):
+def delete_image(data: ImageRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     with bad_request_on_invalid_path():
         file_path = safe_join(
             SAVED_IMAGES_PATH,
@@ -112,7 +117,8 @@ def delete_image(data: ImageRequest):
 
 
 @router.post("/known_faces/albums")
-def list_known_face_albums(data: CameraIdRequest):
+def list_known_face_albums(data: CameraIdRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     with bad_request_on_invalid_path():
         camera_path = safe_join(KNOWN_FACES_PATH, validate_camera_id(data.camera_id))
 
@@ -135,7 +141,7 @@ def list_known_face_albums(data: CameraIdRequest):
 
 
 @router.get("/known_faces/images/{camera_id}/{album_name}")
-def get_known_faces_images(camera_id: str, album_name: str):
+def get_known_faces_images(album_name: str, camera_id: str = Depends(camera_owner)):
     with bad_request_on_invalid_path():
         folder = safe_join(
             KNOWN_FACES_PATH, validate_camera_id(camera_id), validate_album_name(album_name)
@@ -175,8 +181,10 @@ async def upload_known_faces(
     request: Request,
     camera_id: str = Form(...),
     album_name: str = Form(...),
-    files: List[UploadFile] = File(...)
+    files: List[UploadFile] = File(...),
+    guard: CameraGuard = Depends(camera_guard),
 ):
+    await run_in_threadpool(guard.check, camera_id)
     with bad_request_on_invalid_path():
         album_path = safe_join(
             KNOWN_FACES_PATH, validate_camera_id(camera_id), validate_album_name(album_name)
@@ -238,7 +246,8 @@ async def upload_known_faces(
 
 
 @router.post("/known_faces/delete")
-def delete_known_faces(request: Request, data: KnownFacesRequest):
+def delete_known_faces(request: Request, data: KnownFacesRequest, guard: CameraGuard = Depends(camera_guard)):
+    guard.check(data.camera_id)
     camera_id = data.camera_id
     album_name = data.album_name
 

@@ -1,15 +1,19 @@
-# clients/ws_client_send.py
+"""Webcam camera simulator: pushes JPEG frames to CameraServer over an authenticated WebSocket.
+
+    python Clients/camera2.py --camera-id <uuid> --token <device token> [--server ws://127.0.0.1:8000] [--webcam 0]
+"""
 import asyncio
+
 import cv2
-import websockets
 
-SERVER_WS = "ws://127.0.0.1:8000/ws_camera/2b05c995-a103-4afe-a75a-207556ecf4e4"  # camera_id in path
+from camera_common import build_parser, connect, exit_if_auth_failed, validate_args
 
-async def send_loop():
+
+async def send_loop(args):
     while True:
         try:
-            async with websockets.connect(SERVER_WS, max_size=None) as ws:
-                cap = cv2.VideoCapture(0)  # 0 or index
+            async with connect(args, max_size=None) as ws:
+                cap = cv2.VideoCapture(args.webcam)
                 print("Connected to server")
                 while True:
                     ret, frame = cap.read()
@@ -26,8 +30,14 @@ async def send_loop():
                     await ws.send(buf.tobytes())
                     await asyncio.sleep(1/30)  # send at ~15 fps
         except Exception as e:
+            exit_if_auth_failed(e)
             print("Connection error, reconnect in 1s:", e)
             await asyncio.sleep(1)
 
+
 if __name__ == "__main__":
-    asyncio.run(send_loop())
+    parser = build_parser("Webcam camera simulator", default_camera_id="2b05c995-a103-4afe-a75a-207556ecf4e4")
+    parser.add_argument("--webcam", type=int, default=0, help="OpenCV webcam index (default 0)")
+    args = parser.parse_args()
+    validate_args(parser, args)
+    asyncio.run(send_loop(args))

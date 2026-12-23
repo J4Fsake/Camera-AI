@@ -1,5 +1,8 @@
 from pydantic import BaseModel
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+from starlette.concurrency import run_in_threadpool
+
+from app.core.auth import CameraGuard, camera_guard
 
 router = APIRouter(tags=["Restricted_Zones"])
 
@@ -9,8 +12,8 @@ class CameraIdRequest(BaseModel):
 
 
 @router.post("/update_zone")
-async def reload_zones(request: Request, data: CameraIdRequest):
-    camera_id = data.camera_id
+async def reload_zones(request: Request, data: CameraIdRequest, guard: CameraGuard = Depends(camera_guard)):
+    camera_id = await run_in_threadpool(guard.check, data.camera_id)
 
     zone_service = request.app.state.restricted_zone_service
     camera_manager = request.app.state.camera_manager

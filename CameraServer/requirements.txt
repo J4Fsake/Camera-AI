@@ -16,6 +16,11 @@ websockets==15.0.1
 # ---- Observability ----
 prometheus-client==0.27.0
 
+# ---- Auth ----
+# Supabase access-token verification (HS256 + JWKS RS256/ES256) and HMAC stream tokens.
+pyjwt[crypto]==2.15.1
+cryptography==51.0.1
+
 # ---- Config ----
 pydantic-settings==2.13.1
 python-dotenv==1.2.2

@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { apiPost } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { X, Check } from "lucide-react";
 
@@ -191,7 +192,7 @@ export const VideoPolygonEditor = ({
       // Get camera stream_url to send update to camera
       const { data: camera, error: cameraError } = await supabase
         .from("cameras")
-        .select("stream_url")
+        .select("id, stream_url")
         .eq("id", cameraId)
         .single();
 
@@ -199,19 +200,7 @@ export const VideoPolygonEditor = ({
 
       // Send POST request to camera to update zones
       try {
-        const response = await fetch(`${camera.stream_url}/update_zone`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            camera_id: cameraId,
-          }),
-        });
-
-        if (!response.ok) {
-          console.error("Failed to notify camera about zone update");
-        }
+        await apiPost(camera, "/update_zone", { camera_id: cameraId });
       } catch (fetchError) {
         console.error(
           "Error sending update_zone request to camera:",

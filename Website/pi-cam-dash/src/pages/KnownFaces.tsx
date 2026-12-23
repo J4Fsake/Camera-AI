@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { apiFetch, apiPost } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -141,22 +142,11 @@ const KnownFaces = () => {
     setLoadingAlbums(true);
     setAlbums([]);
     try {
-      const response = await fetch(
-        `${selectedCamera.stream_url}/known_faces/albums`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ camera_id: selectedCamera.id }),
-        }
+      const data = await apiPost<{ albums?: string[] }>(
+        selectedCamera,
+        "/known_faces/albums",
+        { camera_id: selectedCamera.id }
       );
-
-      if (!response.ok) {
-        throw new Error("Không thể tải danh sách album");
-      }
-
-      const data = await response.json();
       setAlbums(data.albums || []);
     } catch (error: any) {
       console.error("Error fetching albums:", error);
@@ -176,16 +166,12 @@ const KnownFaces = () => {
     setLoadingImages(true);
     setImages([]);
     try {
-      const response = await fetch(
-        `${selectedCamera.stream_url}/known_faces/images/${
-          selectedCamera.id
-        }/${encodeURIComponent(selectedAlbum)}`,
-        { method: "GET" }
+      const response = await apiFetch(
+        selectedCamera,
+        `/known_faces/images/${selectedCamera.id}/${encodeURIComponent(
+          selectedAlbum
+        )}`
       );
-
-      if (!response.ok) {
-        throw new Error("Không thể tải ảnh");
-      }
 
       const blob = await response.blob();
       const zip = new JSZip();
@@ -273,17 +259,10 @@ const KnownFaces = () => {
         formData.append("files", file);
       });
 
-      const response = await fetch(
-        `${selectedCamera.stream_url}/known_faces/upload`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Không thể tải ảnh lên");
-      }
+      await apiFetch(selectedCamera, "/known_faces/upload", {
+        method: "POST",
+        body: formData,
+      });
 
       toast({
         title: "Thành công!",
@@ -324,24 +303,11 @@ const KnownFaces = () => {
 
     setDeleting(true);
     try {
-      const response = await fetch(
-        `${selectedCamera.stream_url}/known_faces/delete`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            camera_id: selectedCamera.id,
-            album_name: selectedAlbum,
-            image_name: imageToDelete.name,
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Không thể xóa ảnh");
-      }
+      await apiPost(selectedCamera, "/known_faces/delete", {
+        camera_id: selectedCamera.id,
+        album_name: selectedAlbum,
+        image_name: imageToDelete.name,
+      });
 
       // Remove image from list
       setImages((prev) =>

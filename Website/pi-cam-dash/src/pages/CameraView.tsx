@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Video, Plus, Trash2 } from "lucide-react";
 import { PolygonOverlay } from "@/components/PolygonOverlay";
 import { VideoPolygonEditor } from "@/components/VideoPolygonEditor";
+import { apiPost, closeStream, getStreamUrl } from "@/lib/api";
 
 interface Camera {
   id: string;
@@ -24,7 +25,6 @@ interface Camera {
   stream_url: string;
   location: string | null;
   is_online: boolean;
-  password: string | null;
 }
 
 interface Point {
@@ -47,8 +47,11 @@ const CameraView = () => {
   const [zones, setZones] = useState<RestrictedZone[]>([]);
   const [showEditor, setShowEditor] = useState(false);
   const [deleteZoneId, setDeleteZoneId] = useState<string | null>(null);
-  const [streamToken, setStreamToken] = useState<string | null>(null);
-  const [baseUrl, setBaseUrl] = useState<string>("");
+  // Live view: short-lived token URL for <img src>; the token is kept to close the stream on leave.
+  const [streamUrl, setStreamUrl] = useState<string>("");
+  const [editorUrl, setEditorUrl] = useState<string>("");
+  const streamTokenRef = useRef<string | null>(null);
+  const cameraRef = useRef<Camera | null>(null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -78,29 +81,25 @@ const CameraView = () => {
 
     // Cleanup khi component unmount để đóng kết nối stream và cập nhật trạng thái
     return () => {
+      releaseStream();
       if (id) {
         supabase.from("cameras").update({ is_online: false }).eq("id", id);
       }
       setCamera(null);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // Hàm hash SHA-256
-  const hashPassword = async (password: string): Promise<string> => {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(password);
-    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-  };
-
-  // Hàm tạo mã random
-  const generateRandomPassword = (): string => {
-    return (
-      Math.random().toString(36).substring(2, 15) +
-      Math.random().toString(36).substring(2, 15) +
-      Date.now().toString(36)
-    );
+  // Stop this tab's viewer on the server (other tabs have their own tokens).
+  const releaseStream = () => {
+    const token = streamTokenRef.current;
+    const cam = cameraRef.current;
+    streamTokenRef.current = null;
+    if (token && cam) {
+      closeStream(cam, token).catch((error) =>
+        console.error("Error closing stream:", error)
+      );
+    }
   };
 
   const fetchCamera = async () => {
@@ -113,70 +112,15 @@ const CameraView = () => {
 
       if (error) throw error;
 
-      // Xác thực với camera và lấy stream URL
+      cameraRef.current = data;
+      setCamera(data);
+
+      // Lấy token xem live ngắn hạn (gắn với camera này) từ server bằng JWT của user
       if (data.stream_url) {
         try {
-          // Extract BASE_URL từ stream_url
-          const url = new URL(data.stream_url);
-          const extractedBaseUrl = `${url.protocol}//${url.host}`;
-          setBaseUrl(extractedBaseUrl);
-
-          // 1. Tạo mã random và hash theo SHA-256
-          const randomPassword = generateRandomPassword();
-          const hashedPassword = await hashPassword(randomPassword);
-
-          // Lưu mật khẩu đã hash vào database
-          const { error: updateError } = await supabase
-            .from("cameras")
-            .update({ password: hashedPassword })
-            .eq("id", id);
-
-          if (updateError) {
-            console.error("Error updating password:", updateError);
-            throw updateError;
-          }
-
-          // 2. Gửi POST đến /auth_video với camera_id và password chưa hash
-          const response = await fetch(`${extractedBaseUrl}/auth_video`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              camera_id: id,
-              password: randomPassword,
-            }),
-          });
-
-          if (response.status === 401) {
-            toast({
-              variant: "destructive",
-              title: "Lỗi xác thực",
-              description: "Mật khẩu không hợp lệ",
-            });
-            navigate("/dashboard");
-            return;
-          }
-
-          if (!response.ok) {
-            throw new Error("Authentication failed");
-          }
-
-          const authData = await response.json();
-
-          // 3. Sử dụng stream_url từ API kèm camera_id
-          if (authData.stream_url) {
-            const authenticatedStreamUrl = `${extractedBaseUrl}${authData.stream_url}&camera_id=${id}`;
-            setCamera({ ...data, stream_url: authenticatedStreamUrl });
-
-            // Extract token từ stream_url
-            const tokenMatch = authData.stream_url.match(/token=([^&]+)/);
-            if (tokenMatch) {
-              setStreamToken(tokenMatch[1]);
-            }
-          } else {
-            setCamera(data);
-          }
+          const session = await getStreamUrl(data);
+          streamTokenRef.current = session.token;
+          setStreamUrl(session.url);
 
           // Cập nhật trạng thái trực tuyến trong database
           await supabase
@@ -188,13 +132,12 @@ const CameraView = () => {
           toast({
             variant: "destructive",
             title: "Lỗi kết nối",
-            description: "Không thể kết nối với camera",
+            description:
+              err instanceof Error ? err.message : "Không thể kết nối với camera",
           });
           navigate("/dashboard");
           return;
         }
-      } else {
-        setCamera(data);
       }
     } catch (error: any) {
       toast({
@@ -243,21 +186,9 @@ const CameraView = () => {
       if (error) throw error;
 
       // Send POST request to camera to update zones
-      if (baseUrl && id) {
+      if (camera && id) {
         try {
-          const response = await fetch(`${baseUrl}/update_zone`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              camera_id: id,
-            }),
-          });
-
-          if (!response.ok) {
-            console.error("Failed to notify camera about zone update");
-          }
+          await apiPost(camera, "/update_zone", { camera_id: id });
         } catch (fetchError) {
           console.error(
             "Error sending update_zone request to camera:",
@@ -283,22 +214,25 @@ const CameraView = () => {
     }
   };
 
-  const handleBack = async () => {
-    if (streamToken && baseUrl) {
-      try {
-        await fetch(`${baseUrl}/close_stream`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            token: streamToken,
-          }),
-        });
-      } catch (error) {
-        console.error("Error closing stream:", error);
-      }
+  // The editor shows its own <img>: it needs its own fresh token (the page's one may have expired).
+  const openEditor = async () => {
+    if (!camera) return;
+    try {
+      const session = await getStreamUrl(camera);
+      setEditorUrl(session.url);
+      setShowEditor(true);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Lỗi kết nối",
+        description:
+          error instanceof Error ? error.message : "Không thể kết nối với camera",
+      });
     }
+  };
+
+  const handleBack = async () => {
+    releaseStream();
 
     // Cập nhật trạng thái ngoại tuyến trong database
     if (id) {
@@ -358,7 +292,7 @@ const CameraView = () => {
       <main className="container mx-auto px-4 py-8">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold">Camera Stream</h2>
-          <Button onClick={() => setShowEditor(true)}>
+          <Button onClick={openEditor}>
             <Plus className="h-4 w-4 mr-2" />
             Thêm vùng cấm
           </Button>
@@ -368,7 +302,7 @@ const CameraView = () => {
           <div className="aspect-video relative">
             <PolygonOverlay
               zones={zones}
-              imageUrl={camera.stream_url}
+              imageUrl={streamUrl}
               onDeleteZone={handleDeleteZone}
             />
           </div>
@@ -415,7 +349,7 @@ const CameraView = () => {
                 </div>
               )}
               <div>
-                <dt className="text-muted-foreground">Stream URL:</dt>
+                <dt className="text-muted-foreground">Server URL:</dt>
                 <dd className="font-mono text-xs break-all">
                   {camera.stream_url}
                 </dd>
@@ -428,7 +362,7 @@ const CameraView = () => {
             <ul className="space-y-2 text-sm text-muted-foreground">
               <li>• Stream hỗ trợ định dạng MJPEG, HLS hoặc RTSP qua HTTP</li>
               <li>• Đảm bảo Raspberry Pi đang chạy streaming server</li>
-              <li>• URL mẫu: http://IP:8000/stream</li>
+              <li>• URL mẫu (địa chỉ CameraServer): http://IP:8000</li>
               <li>• Kiểm tra firewall và port forwarding nếu cần</li>
             </ul>
           </Card>
@@ -437,7 +371,7 @@ const CameraView = () => {
 
       {showEditor && camera && (
         <VideoPolygonEditor
-          imageUrl={camera.stream_url}
+          imageUrl={editorUrl}
           cameraId={camera.id}
           onClose={() => setShowEditor(false)}
           onSaved={() => {

@@ -19,6 +19,3 @@ extend-exclude = ["scripts/manual"]
 select = ["E4", "E7", "E9", "F"]
 # Pre-existing style debt, tracked as OPS-4 follow-up: remove these ignores as the code gets touched.
 ignore = ["E701", "E722", "E741"]
-
-[tool.ruff.lint.per-file-ignores]
-"app/api/ai_feature_routes.py" = ["F401"]

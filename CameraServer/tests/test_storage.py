@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api import image_routes, video_routes
+from auth_helpers import USER_A, bearer, fake_access, install_hs256_verifier
 from app.core.storage import (
     InvalidPathError,
     safe_join,
@@ -219,7 +220,10 @@ def client(storage):
     app.state.face_embedding_service = _FakeEmbeddingService()
     app.state.face_recognition_service = _FakeRecognitionService()
     app.state.camera_manager = _FakeCameraManager()
-    return TestClient(app)
+    # Authenticated as the owner of CAM, so these tests exercise path safety, not auth.
+    install_hs256_verifier()
+    app.state.camera_access = fake_access(owners={CAM: USER_A})
+    return TestClient(app, headers=bearer(USER_A))
 
 
 def _jpeg_bytes():

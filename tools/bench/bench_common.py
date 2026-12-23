@@ -1,4 +1,4 @@
-"""Helpers shared by the benchmark scripts: timestamp burn-in and Prometheus text parsing."""
+"""Helpers shared by the benchmark scripts: auth defaults, timestamp burn-in, Prometheus text parsing."""
 
 import re
 import time
@@ -6,6 +6,31 @@ from collections import defaultdict
 
 import cv2
 import numpy as np
+
+# ---------------------------------------------------------------------------
+# Auth (P0-4). The offline server (run_server_offline.py) accepts these for every camera; against a
+# real server pass real values (see README "Against a real server").
+# ---------------------------------------------------------------------------
+OFFLINE_SUPABASE_URL = "http://offline.invalid"
+BENCH_USER_ID = "0000beef-0000-4000-8000-000000000000"
+DEFAULT_DEVICE_TOKEN = "bench-device-token"
+# HS256 secret the offline server trusts for user JWTs; never a real project's secret.
+DEFAULT_JWT_SECRET = "bench-jwt-secret-offline-server-only-0000"
+
+
+def bench_camera_id(i: int) -> str:
+    """Camera ids must be UUIDs: bench camera i (1-based) is 00000000-0000-4000-8000-00000000000i."""
+    return f"00000000-0000-4000-8000-{i:012d}"
+
+
+def mint_access_token(secret: str, issuer: str, user_id: str = BENCH_USER_ID, ttl: int = 3600) -> str:
+    """Supabase-shaped HS256 access token for the offline server (or a local Supabase)."""
+    import jwt
+
+    now = int(time.time())
+    claims = {"sub": user_id, "aud": "authenticated", "role": "authenticated", "iss": issuer,
+              "iat": now, "exp": now + ttl}
+    return jwt.encode(claims, secret, algorithm="HS256")
 
 # ---------------------------------------------------------------------------
 # Burn-in timestamp

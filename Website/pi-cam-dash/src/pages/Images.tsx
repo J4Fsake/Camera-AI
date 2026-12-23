@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { apiFetch, apiPost } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -142,16 +143,11 @@ const Images = () => {
     setImages([]);
 
     try {
-      const response = await fetch(`${selectedCamera.stream_url}/image_days`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          camera_id: selectedCamera.id,
-        }),
-      });
-      const data = await response.json();
+      const data = await apiPost<{ days?: string[] }>(
+        selectedCamera,
+        "/image_days",
+        { camera_id: selectedCamera.id }
+      );
       setAvailableDays(data.days || []);
       if (data.days && data.days.length > 0) {
         setSelectedDay(data.days[0]);
@@ -179,13 +175,10 @@ const Images = () => {
     setVisibleCount(20);
 
     try {
-      const url = `${selectedCamera.stream_url}/get_images/${selectedCamera.id}/${selectedDay}`;
-
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
+      const response = await apiFetch(
+        selectedCamera,
+        `/get_images/${selectedCamera.id}/${encodeURIComponent(selectedDay)}`
+      );
 
       const contentLength = response.headers.get("content-length");
       const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
@@ -374,24 +367,11 @@ const Images = () => {
 
     setDeleting(true);
     try {
-      const response = await fetch(
-        `${selectedCamera.stream_url}/images/delete`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            camera_id: selectedCamera.id,
-            day: selectedDay,
-            image_name: imageToDelete.name,
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error("Không thể xóa ảnh");
-      }
+      await apiPost(selectedCamera, "/images/delete", {
+        camera_id: selectedCamera.id,
+        day: selectedDay,
+        image_name: imageToDelete.name,
+      });
 
       // Revoke URL and remove image from list
       URL.revokeObjectURL(imageToDelete.url);

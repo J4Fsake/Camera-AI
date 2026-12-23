@@ -1,7 +1,9 @@
 """Simulate M MJPEG viewers of one camera and report received fps / bandwidth / latency.
 
-Logs in through POST /auth_video (password of the camera), then opens M GET /video_stream
-connections with httpx. The stream is parsed frame by frame:
+Each viewer trades a user JWT for a short-lived stream token (POST /cameras/{id}/stream-token,
+P0-4) and opens GET /video_stream?camera_id=&token= with httpx. The JWT is --access-token (a real
+Supabase access token, env SUPABASE_ACCESS_TOKEN) or, for the offline server, minted locally from
+--jwt-secret. The stream is parsed frame by frame:
   * raw fps    = every multipart part received
   * unique fps = parts whose JPEG bytes differ from the previous one (the current server re-sends
                  the same last_drawn_frame in a busy loop, so raw fps >> unique fps; see PERF-1)
@@ -9,12 +11,14 @@ connections with httpx. The stream is parsed frame by frame:
                  --latency-viewers viewers at most --latency-hz times per second each, to keep the
                  simulator itself cheap.
 
-    python sim_viewers.py --m 5 --camera-id bench-cam-1 --server http://127.0.0.1:8000 --duration 30
+    python sim_viewers.py --m 5 --camera-id 00000000-0000-4000-8000-000000000001 \
+        --server http://127.0.0.1:8000 --duration 30
 """
 
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 import zlib
@@ -23,9 +27,25 @@ import cv2
 import httpx
 import numpy as np
 
-from bench_common import latency_ms, now_ms32, percentile, read_stamp
+from bench_common import (
+    DEFAULT_JWT_SECRET,
+    OFFLINE_SUPABASE_URL,
+    latency_ms,
+    mint_access_token,
+    now_ms32,
+    percentile,
+    read_stamp,
+)
 
 BOUNDARY = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+
+
+async def stream_token(args, access_token) -> str:
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.post(f"{args.server}/cameras/{args.camera_id}/stream-token",
+                         headers={"Authorization": f"Bearer {access_token}"})
+        r.raise_for_status()
+        return r.json()["token"]
 
 
 async def viewer(idx, args, token, deadline, start_evt, stats):
@@ -80,15 +100,13 @@ async def viewer(idx, args, token, deadline, start_evt, stats):
 
 
 async def main_async(args):
-    async with httpx.AsyncClient(timeout=10) as c:
-        r = await c.post(f"{args.server}/auth_video",
-                         json={"camera_id": args.camera_id, "password": args.password})
-        r.raise_for_status()
-        token = r.json()["stream_url"].split("token=")[1].split("&")[0]
+    access_token = args.access_token or mint_access_token(args.jwt_secret, args.issuer)
+    # One stream token per viewer, like separate browser tabs (each is only checked at connect time).
+    tokens = await asyncio.gather(*[stream_token(args, access_token) for _ in range(args.m)])
     stats = {}
     t0 = time.monotonic()
     deadline = t0 + args.duration if args.duration > 0 else float("inf")
-    await asyncio.gather(*[viewer(i, args, token, deadline, None, stats) for i in range(args.m)])
+    await asyncio.gather(*[viewer(i, args, tokens[i], deadline, None, stats) for i in range(args.m)])
     elapsed = time.monotonic() - t0
     lat = [x for s in stats.values() for x in s["lat_ms"]]
     out = {
@@ -100,11 +118,12 @@ async def main_async(args):
         "latency_p50_ms": percentile(lat, 0.5), "latency_p95_ms": percentile(lat, 0.95),
         "errors": sum(s["errors"] for s in stats.values()),
     }
-    # best-effort logout so the token does not linger on the server
+    # best-effort: stop any viewer still open on the server
     try:
         async with httpx.AsyncClient(timeout=5) as c:
-            for _ in range(args.m):
-                await c.post(f"{args.server}/close_stream", json={"token": token})
+            for token in tokens:
+                await c.post(f"{args.server}/close_stream", json={"token": token},
+                             headers={"Authorization": f"Bearer {access_token}"})
     except Exception:
         pass
     return out
@@ -114,7 +133,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--m", type=int, default=1, help="number of viewers")
     ap.add_argument("--camera-id", required=True)
-    ap.add_argument("--password", default="bench")
+    ap.add_argument("--access-token", default=os.environ.get("SUPABASE_ACCESS_TOKEN"),
+                    help="real Supabase access token of the camera owner (env SUPABASE_ACCESS_TOKEN)")
+    ap.add_argument("--jwt-secret", default=DEFAULT_JWT_SECRET,
+                    help="offline server only: HS256 secret to mint a bench JWT when no --access-token")
+    ap.add_argument("--issuer", default=f"{OFFLINE_SUPABASE_URL}/auth/v1", help="iss claim of the minted JWT")
     ap.add_argument("--server", default="http://127.0.0.1:8000")
     ap.add_argument("--duration", type=float, default=30, help="seconds, 0 = until Ctrl+C")
     ap.add_argument("--latency-viewers", type=int, default=1)

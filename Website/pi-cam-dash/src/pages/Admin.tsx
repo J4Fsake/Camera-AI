@@ -62,7 +62,6 @@ interface CameraData {
   name: string;
   location: string | null;
   stream_url: string;
-  password: string | null;
   is_online: boolean;
   created_at: string;
 }
@@ -109,7 +108,6 @@ const Admin = () => {
     name: "",
     stream_url: "",
     location: "",
-    password: "",
     user_id: "",
     is_online: false,
   });
@@ -455,7 +453,6 @@ const Admin = () => {
         name: "",
         stream_url: "",
         location: "",
-        password: "",
         user_id: "",
         is_online: false,
       });

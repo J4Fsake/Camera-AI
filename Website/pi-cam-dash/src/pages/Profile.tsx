@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { apiPost } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -355,7 +356,7 @@ const Profile = () => {
       // Get all cameras for this user
       const { data: cameras, error: camerasError } = await supabase
         .from("cameras")
-        .select("stream_url")
+        .select("id, stream_url")
         .eq("user_id", user?.id);
 
       if (camerasError) throw camerasError;
@@ -381,22 +382,12 @@ const Profile = () => {
 
       // Send to each camera
       const promises = cameras.map(async (camera) => {
-        const response = await fetch(
-          `${camera.stream_url}/update_noti_accounts`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify(groupedAccounts),
-          }
-        );
-
-        if (!response.ok) {
+        // NOTE: /update_noti_accounts does not exist on the server yet (REVIEW BUG-4).
+        try {
+          return await apiPost(camera, "/update_noti_accounts", groupedAccounts);
+        } catch {
           throw new Error(`Failed to update camera: ${camera.stream_url}`);
         }
-
-        return response.json();
       });
 
       await Promise.all(promises);
