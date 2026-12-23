@@ -1,0 +1,34 @@
+groups:
+  - name: camera-ai
+    rules:
+      - alert: CameraStalled
+        expr: rate(camera_frames_received_total[1m]) == 0 and (camera_frames_received_total offset 2m) > 0
+        for: 60s
+        labels: {severity: critical}
+        annotations:
+          summary: "Camera {{ $labels.camera }} sent no frames for over 60 s"
+      - alert: LowPipelineFps
+        expr: camera_pipeline_fps > 0 and camera_pipeline_fps < 5
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Camera {{ $labels.camera }} pipeline FPS below 5 ({{ $value }})"
+      - alert: NotificationsFailing
+        expr: sum by (channel) (increase(notifications_total{status="error"}[10m])) >= 3
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Notification channel {{ $labels.channel }} keeps failing"
+      # Metric is added by P2-3 (event consumer); silent until then.
+      - alert: DeadLetterQueueNotEmpty
+        expr: dlq_size > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "Dead-letter queue holds {{ $value }} messages"
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Scrape target {{ $labels.job }} is down"
