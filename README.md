@@ -81,9 +81,14 @@ face models, so the first `docker compose build` takes several minutes.
 
 1. Create a project. Note the project URL, the publishable (anon) key, the **service-role** key and, if the
    project still signs access tokens with HS256, the legacy JWT secret (Project Settings → API / JWT Keys).
-2. Apply every file of [`Website/pi-cam-dash/supabase/migrations/`](Website/pi-cam-dash/supabase/migrations/)
+2. Create the schema. On a **new, empty** project the shortest way is one script: paste
+   [`Website/pi-cam-dash/supabase/bootstrap/fresh_project.sql`](Website/pi-cam-dash/supabase/bootstrap/fresh_project.sql)
+   into the SQL editor and run it (one transaction; same result as the whole migration chain). Otherwise
+   apply every file of [`Website/pi-cam-dash/supabase/migrations/`](Website/pi-cam-dash/supabase/migrations/)
    **in file-name order** (SQL editor, or `supabase link --project-ref <your-ref>` then `supabase db push`
-   from `Website/pi-cam-dash/`). Without them the server cannot see any row and answers 401/403.
+   from `Website/pi-cam-dash/`); never both. Without the schema the server cannot see any row and answers
+   401/403. Then sign up on the website once and make yourself admin with the snippet at the end of
+   `fresh_project.sql`.
 3. Optional, only for the website's Admin page (user list/create/edit):
    `supabase functions deploy admin-users` from `Website/pi-cam-dash/` (the platform injects the keys it needs).
 
