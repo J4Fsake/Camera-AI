@@ -1,0 +1,24 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::pydantic.warnings.PydanticDeprecatedSince20"]
+markers = [
+    "models: needs real model weights (YOLO / RetinaFace / ArcFace); skipped in CI",
+    "integration: needs Redis or Supabase; skipped in CI",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["scripts/manual"]
+
+[tool.ruff.lint]
+# Start small (real bugs only); enable more groups once the parallel refactors have landed.
+# Formatting (`ruff format`) is deliberately not enforced yet to avoid mass-diff conflicts.
+select = ["E4", "E7", "E9", "F"]
+# Pre-existing style debt, tracked as OPS-4 follow-up: remove these ignores as the code gets touched.
+ignore = ["E701", "E722", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/api/ai_feature_routes.py" = ["F401"]

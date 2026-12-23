@@ -3,16 +3,22 @@ import cv2
 from pathlib import Path
 
 # CameraServer/ — paths below do not depend on the current working directory.
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.append(str(BASE_DIR))
 
-from app.ai.detectors.yolo_detector import Yolo_Detect
+
+from app.ai.detectors.mobilenet_detector import MobileNetSSD_Detect
 from app.utils.frame_drawer import FrameDrawer
 
 drawer = FrameDrawer()
-model = Yolo_Detect(model_path=str(BASE_DIR / "app" / "models" / "Yolo" / "best.onnx"), confidence_threshold=0.4)
+model = MobileNetSSD_Detect(
+    model_path=str(BASE_DIR / "app" / "models" / "MobileNet_SSD" / "best_model.pth"),
+    device='cpu',
+    conf_threshold=0.2,
+    iou_threshold=0.5
+)
 
-img_path = str(BASE_DIR / "unit_test" / "test_images" / "test.png")
+img_path = str(BASE_DIR / "scripts" / "manual" / "test_images" / "test.png")
 img = cv2.imread(img_path)
 
 results = model.detect(img)

@@ -10,8 +10,21 @@ from app.core.config import KNOWN_FACES_PATH, KNOWN_FACE_EMBEDDINGS_PATH
 
 class FaceEmbeddingService:
     def __init__(self):
-        self.detector = RetinaFace()
-        self.recognizer = ArcFace()
+        # Models are loaded on first use so the app (and tests) can start without them.
+        self._detector = None
+        self._recognizer = None
+
+    @property
+    def detector(self):
+        if self._detector is None:
+            self._detector = RetinaFace()
+        return self._detector
+
+    @property
+    def recognizer(self):
+        if self._recognizer is None:
+            self._recognizer = ArcFace()
+        return self._recognizer
 
     def embedding(self, camera_id: str, person_name: str) -> str:
         faces_dir = os.path.join(KNOWN_FACES_PATH, camera_id, person_name)

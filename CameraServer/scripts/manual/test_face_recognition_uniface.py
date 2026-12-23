@@ -4,7 +4,7 @@ from pathlib import Path
 from uniface import RetinaFace, ArcFace, compute_similarity
 
 # CameraServer/ — paths below do not depend on the current working directory.
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 # ===== Init models =====
 detector = RetinaFace()  # face detection
