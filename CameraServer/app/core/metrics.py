@@ -38,6 +38,23 @@ STAGE_SECONDS = Histogram(
     "pipeline_stage_seconds", "Time spent per pipeline stage", ["stage"], buckets=_STAGE_BUCKETS
 )
 
+# ---- Shared inference engine (ai/inference_engine.py, one detector for every camera) ----
+# The "detect" stage of pipeline_stage_seconds is one detector call per batch (scheduler thread).
+INFERENCE_BATCH_SIZE = Histogram(
+    "inference_batch_size", "Frames per detector call of the shared inference engine",
+    buckets=(1, 2, 3, 4, 6, 8, 12, 16, 32),
+)
+INFERENCE_WAIT_SECONDS = Histogram(
+    "inference_wait_seconds", "Time a detection request waited in the engine before its batch started",
+    buckets=_STAGE_BUCKETS,
+)
+INFERENCE_PENDING = Gauge("inference_pending", "Detection requests waiting for the shared inference engine")
+INFERENCE_REPLACED = Counter(
+    "inference_replaced_total",
+    "Detection requests replaced by a newer frame of the same camera before they ran (latest-only)",
+    ["camera"],
+)
+
 # ---- Face recognition (async FaceWorker, shared by all cameras) ----
 # The "face" stage of pipeline_stage_seconds is observed on the worker thread (detect+embed+match).
 FACE_QUEUE_DEPTH = Gauge("face_queue_depth", "Face crops waiting for the FaceWorker pool")

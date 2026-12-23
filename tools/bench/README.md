@@ -36,6 +36,8 @@ the offline server and both simulators, waits for the models to load and the fra
 * ingest bandwidth per camera: bytes the simulator sent / seconds;
 * latency: viewer-side `now - burned-in send time` (sender and viewer share the machine clock). It covers
   WS send, decode, queue, pipeline, draw, MJPEG encode and delivery.
+* shared inference engine (P1-5, skipped on older servers): with several cameras the per-camera FPS min/max and
+  total; `inference_wait_seconds` p50/p95; batch size mean and distribution (`inference_batch_size`);
 * encode count: observations of `pipeline_stage_seconds{stage="encode_mjpeg"}` vs frames processed. Since
   P1-1 each processed frame is encoded at most once (and not at all with 0 viewers), whatever the viewer count;
 * API responsiveness: one `GET /openapi.json` per second during the window (same event loop as the streams),
@@ -62,7 +64,7 @@ Face recognition options (offline server only):
 
 ```bash
 cd CameraServer
-python ../tools/bench/run_server_offline.py --ai on --port 8000
+python ../tools/bench/run_server_offline.py --ai on --port 8000   # --log-level INFO: model-load / recorder lines
 python ../tools/bench/sim_cameras.py --n 4 --video v.mp4 --fps 15 --size 640x360 --server ws://127.0.0.1:8000 --duration 60
 python ../tools/bench/sim_viewers.py --m 5 --camera-id 00000000-0000-4000-8000-000000000001 --server http://127.0.0.1:8000 --duration 30
 curl localhost:8000/metrics
@@ -111,10 +113,14 @@ per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces b
 | `camera_frames_processed_total` | counter | camera |
 | `camera_frames_dropped_total` | counter | camera, stage (`decode` (worker, since P1-2), `ingest_queue`, `worker_drain`, `idle` = queued when the camera went IDLE) |
 | `camera_pipeline_fps` | gauge | camera |
-| `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record`, `encode_mjpeg`); since P1-4 `face` is timed on the FaceWorker thread (detect+embed+match per crop), not in the pipeline |
+| `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record`, `encode_mjpeg`); since P1-5 `detect` is one call of the shared detector (a whole batch) on the engine's scheduler thread; since P1-4 `face` is timed on the FaceWorker thread (detect+embed+match per crop), not in the pipeline |
 | `mjpeg_viewers` | gauge | camera |
 | `mjpeg_frames_sent_total`, `mjpeg_bytes_sent_total` | counter | camera |
 | `event_queue_depth` | gauge | camera |
+| `inference_batch_size` | histogram | — (frames per call of the shared detector; always 1 while `best.onnx` has a fixed batch of 1) |
+| `inference_wait_seconds` | histogram | — (submit → start of the request's batch) |
+| `inference_pending` | gauge | — (detection requests waiting for the engine, at most one per camera) |
+| `inference_replaced_total` | counter | camera (unserved request replaced by a newer frame, latest-only) |
 | `face_queue_depth` | gauge | — (one FaceWorker queue shared by all cameras) |
 | `face_dropped_total` | counter | camera (crop dropped because the FaceWorker queue was full) |
 | `events_total` | counter | status (`created`, `deduped` = same camera/zone/identity within `EVENT_COOLDOWN_SECONDS`, `db_error` = row not stored, alert still sent) (P1-7) |

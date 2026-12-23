@@ -294,7 +294,7 @@
   },
   {
    "type": "row",
-   "title": "Queues and batching (batch size: available after P1-5; Redis pending: after P2-3)",
+   "title": "Queues and batching (Redis pending: after P2-3)",
    "collapsed": false,
    "gridPos": {
     "h": 1,
@@ -349,8 +349,8 @@
   },
   {
    "type": "timeseries",
-   "title": "Inference batch size (available after P1-5)",
-   "description": "",
+   "title": "Inference batch size",
+   "description": "Frames per call of the shared detector (InferenceEngine). Always 1 while best.onnx has a fixed batch dimension of 1 (round-robin over cameras).",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"

@@ -109,9 +109,27 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("YOLO_MODEL_PATH"),
     )
 
+    # Detector backend of the shared InferenceEngine (P3-1 adds OpenVINO / TensorRT).
+    detector_backend: Literal["ultralytics-onnx"] = Field(
+        default="ultralytics-onnx",
+        validation_alias=AliasChoices("DETECTOR_BACKEND"),
+    )
+    # Max frames (from different cameras) per detector call. Capped by the model's batch dimension:
+    # best.onnx has a fixed batch of 1, so it runs requests one by one (round-robin) on one session.
+    inference_batch_size: int = Field(default=4, ge=1, le=64, validation_alias=AliasChoices("INFERENCE_BATCH_SIZE"))
+    # How long the first request of a batch may wait for more cameras' frames (only when batch > 1).
+    inference_max_wait_ms: float = Field(
+        default=10.0, ge=0.0, le=1000.0, validation_alias=AliasChoices("INFERENCE_MAX_WAIT_MS"),
+    )
+    # A camera worker gives up on one detection after this long (the frame is then treated as a
+    # non-detection frame).
+    inference_timeout_seconds: float = Field(
+        default=5.0, gt=0.0, le=120.0, validation_alias=AliasChoices("INFERENCE_TIMEOUT_SECONDS"),
+    )
+
     # ---- Pipeline ----
     # Run YOLO + tracker on every N-th frame; skipped frames reuse the last tracks for drawing.
-    # 1 = every frame (target once P1-5 batches inference), 2-3 while each camera runs its own model.
+    # 1 = every frame; 2 while the shared detector runs one frame at a time (fixed-batch best.onnx).
     frame_skip: int = Field(
         default=2,
         ge=1,

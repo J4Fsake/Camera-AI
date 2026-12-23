@@ -49,6 +49,8 @@ def main() -> None:
                     help="dir with known_faces/ and known_face_embeddings/ copied into the data dir")
     ap.add_argument("--device-token", default=DEFAULT_DEVICE_TOKEN, help="device token accepted for every camera")
     ap.add_argument("--jwt-secret", default=DEFAULT_JWT_SECRET, help="HS256 secret for user JWTs (bench only)")
+    ap.add_argument("--log-level", default="WARNING",
+                    help="server log level (INFO shows recorder / model-load lines)")
     ap.add_argument("--no-zone", action="store_true", help="do not define a restricted zone")
     ap.add_argument("--data-dir", default=None, help="recordings / snapshots go here (default: temp dir)")
     args = ap.parse_args()
@@ -68,7 +70,7 @@ def main() -> None:
         "SUPABASE_JWT_ISSUER": "", "SUPABASE_JWKS_URL": "", "STREAM_TOKEN_SECRET": "",
         "GMAIL_USER": "", "GMAIL_APP_PASSWORD": "", "TELEGRAM_BOT_TOKEN": "",
         "gmail": "", "app_password": "", "telegram_bot_token": "",
-        "METRICS_TOKEN": "", "LOG_LEVEL": "WARNING",
+        "METRICS_TOKEN": "", "LOG_LEVEL": args.log_level.upper(),
         "RECORDINGS_PATH": str(data_dir / "recordings"),
         "SAVED_IMAGES_PATH": str(data_dir / "saved_images"),
         "KNOWN_FACES_PATH": str(data_dir / "known_faces"),

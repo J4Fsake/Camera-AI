@@ -98,6 +98,23 @@ def kill_tree(p: subprocess.Popen) -> None:
                 pass
 
 
+def batch_size_counts(before: dict, after: dict) -> dict:
+    """Detector calls per batch size (upper bucket bound) between two snapshots of
+    ``inference_batch_size``; empty if the server has no shared inference engine."""
+    def cum(snap):
+        return {float("inf") if dict(k)["le"] == "+Inf" else float(dict(k)["le"]): v
+                for k, v in snap.get("inference_batch_size_bucket", {}).items()}
+
+    b0, b1 = cum(before), cum(after)
+    out, prev = {}, 0.0
+    for le in sorted(b1):
+        c = b1[le] - b0.get(le, 0.0)
+        if c - prev > 0:
+            out[le] = c - prev
+        prev = c
+    return out
+
+
 def fmt(v, nd=1, dash="-"):
     return dash if v is None else f"{v:.{nd}f}"
 
@@ -235,6 +252,9 @@ def main():
         face_dropped = metric_sum(after, "face_dropped_total") - metric_sum(before, "face_dropped_total")
         _, (rec50, rec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "record")
         _, (dec50, dec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "decode")
+        # Shared inference engine (P1-5; absent on older servers): wait before the batch, batch sizes.
+        n_wait, (wait50, wait95) = histogram_quantiles(before, after, "inference_wait_seconds", None)
+        batch_hist = batch_size_counts(before, after)
         mj_frames = sum(metric_sum(after, "mjpeg_frames_sent_total", camera=c)
                         - metric_sum(before, "mjpeg_frames_sent_total", camera=c) for c in cam_ids)
         notif = metric_sum(after, "notifications_total") - metric_sum(before, "notifications_total")
@@ -255,6 +275,17 @@ def main():
         notes.append(f"decode p50 {fmt(ms(dec50), 2)} ms")
         notes.append(f"encode_mjpeg p50/p95 {fmt(ms(enc50))}/{fmt(ms(enc95))} ms, "
                      f"{n_enc:.0f} encodes / {sum(processed):.0f} frames processed")
+        if n_cam > 1:
+            per_cam = [p / window for p in processed]
+            notes.append(f"fps per cam min/max {min(per_cam):.1f}/{max(per_cam):.1f}, "
+                         f"total {sum(per_cam):.1f} fps")
+        if n_wait:
+            notes.append(f"inference wait p50/p95 {fmt(ms(wait50))}/{fmt(ms(wait95))} ms")
+        if batch_hist:
+            n_batches = sum(batch_hist.values())
+            mean = sum(k * v for k, v in batch_hist.items()) / n_batches
+            dist = ", ".join(f"{k:g}: {v / n_batches:.0%}" for k, v in sorted(batch_hist.items()))
+            notes.append(f"batch size mean {mean:.2f} ({dist}; {n_batches:.0f} detector calls)")
         if n_det:
             notes.append(f"track p50/p95 {fmt(ms(trk50))}/{fmt(ms(trk95))} ms")
         if fac50 is not None:

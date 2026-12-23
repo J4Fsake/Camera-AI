@@ -23,6 +23,7 @@ from app.services.face_embedding_service import FaceEmbeddingService  # noqa: E4
 from app.services.face_recognition_service import FaceRecognitionService  # noqa: E402
 from app.services.face_worker import get_face_worker  # noqa: E402
 from app.services.notification_accounts import account_cache  # noqa: E402
+from app.ai.inference_engine import get_inference_engine  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -30,10 +31,14 @@ logger = logging.getLogger(__name__)
 # One FaceEngine (RetinaFace + ArcFace, loaded lazily on first use) shared by uploads and by the
 # FaceWorker pool that recognizes faces for every camera.
 face_worker = get_face_worker()
+# One person detector (YOLO, loaded when the first recorder is created) + scheduler thread shared by
+# every camera; batches frames of different cameras when the model allows it (P1-5).
+inference_engine = get_inference_engine()
 face_embedding_service = FaceEmbeddingService()
 face_recognition_service = FaceRecognitionService(face_embedding_service)
 zone_service = RestrictedZoneService()
-camera_manager = CameraManager(zone_service, face_recognition_service, face_worker)
+camera_manager = CameraManager(zone_service, face_recognition_service, face_worker,
+                               inference_engine=inference_engine)
 
 
 @asynccontextmanager
@@ -45,12 +50,14 @@ async def lifespan(app: FastAPI):
     app.state.face_embedding_service = face_embedding_service
     app.state.face_recognition_service = face_recognition_service
     app.state.notification_accounts = account_cache
+    inference_engine.start()  # scheduler thread (re-opens the engine after a previous shutdown)
     camera_manager.start()   # recorder watchdog: idle timeout, eviction, cameras.is_online
     logger.info("Camera server started (recordings: %s)", settings.recordings_path)
     yield
     # Finalize every open mp4 segment (meta.json "end") and stop the recorder threads.
     await asyncio.to_thread(camera_manager.stop_all)
     face_worker.stop()  # after the recorders stopped: nothing submits any more
+    await asyncio.to_thread(inference_engine.stop)  # cancels pending requests, joins the scheduler
     logger.info("Camera server stopped")
 
 
@@ -96,7 +103,7 @@ def healthz():
 
 @app.get("/readyz", tags=["Health"])
 async def readyz(request: Request):
-    """Readiness probe: Supabase reachable and the detector weights present (models load lazily per camera)."""
+    """Readiness probe: Supabase reachable and the detector weights present (the shared detector loads with the first recorder)."""
     from starlette.concurrency import run_in_threadpool
 
     ok, checks = await run_in_threadpool(readiness, getattr(request.app.state, "camera_manager", None))
