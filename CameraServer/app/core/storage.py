@@ -37,12 +37,13 @@ MAX_NAME_LENGTH = 255
 def safe_join(base: Union[str, Path], *parts: str) -> Path:
     """Join ``parts`` onto ``base`` and return the resolved path.
 
-    Raises :class:`InvalidPathError` if any part is absolute / has a drive, or if the resolved
-    result (symlinks followed) is not strictly inside ``base``.
+    Raises :class:`InvalidPathError` if any part is empty, contains a backslash or NUL, is absolute /
+    has a drive, or if the resolved result (symlinks followed) is not strictly inside ``base``.
     """
     root = Path(base).resolve()
     for part in parts:
-        if not isinstance(part, str) or not part or "\x00" in part:
+        # Backslashes are rejected on every OS so behaviour matches Windows and Linux.
+        if not isinstance(part, str) or not part or "\x00" in part or "\\" in part:
             raise InvalidPathError("Invalid path component")
         if (
             PurePosixPath(part).is_absolute()
