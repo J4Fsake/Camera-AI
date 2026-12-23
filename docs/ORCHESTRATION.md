@@ -92,7 +92,7 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P2-2 | opus/high | task/P2-2 | #18 | MERGED | wave 7. Worker + Redis 8.10.2; zone update <230 ms. TEMP dual event path (WORKER_LOCAL_EVENT_DELIVERY) → P2-3 removes. New BUG-22, BUG-23 |
 | P2-3 | opus/high | task/P2-3 | — | RUNNING | wave 8; notification_log migration NOT applied (user step); removes P2-2 dual path |
 | P2-4 | opus/high | task/P2-4 | — | RUNNING | wave 8; also BUG-22 |
-| P2-5 | sonnet/high | task/P2-5 | — | RUNNING | wave 7 |
+| P2-5 | sonnet/high | task/P2-5 | #20 | MERGED | wave 7. VITE_API_BASE_URL (ADR 0004). USER STEPS: camera_columns migration, VITE_API_BASE_URL. New BUG-24, BUG-25 |
 | P3-1 | sonnet/high | task/P3-1 | #19 | MERGED | wave 6. Default OpenVINO FP32 + best_dynamic.onnx (43 vs 72 ms/frame); PERF-10 fixed; ADR renumbered 0003 by orchestrator. New OPS-10 |
 | P3-2 | sonnet/high | task/P3-2 | #17 | MERGED | wave 5. FACE_THRESHOLD 0.5→0.37, strategy mean, min face 32px. New BUG-20, BUG-21 |
 | P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2. CI live: later PRs must wait for checks |
