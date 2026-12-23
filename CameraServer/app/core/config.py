@@ -409,6 +409,68 @@ class Settings(BaseSettings):
         default=256, ge=1, le=10000, validation_alias=AliasChoices("DETECTIONS_WS_MAX_CONNECTIONS"),
     )
 
+    # ---- Claude: event descriptions + natural-language search (P5-1, docs/adr/0006-nl-event-search.md) ----
+    # Without a key, POST /events/search answers 503 and the consumer never describes anything.
+    anthropic_api_key: Optional[str] = Field(default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY"))
+    # Master switch of the description step in the event consumer. Even when on, only cameras with
+    # cameras.ai_descriptions_enabled = true are described (opt-in per camera, default off).
+    ai_describe_enabled: bool = Field(default=False, validation_alias=AliasChoices("AI_DESCRIBE_ENABLED"))
+    # Small and cheap: one crop of a person -> four short strings.
+    ai_describe_model: str = Field(default="claude-haiku-5-5", validation_alias=AliasChoices("AI_DESCRIBE_MODEL"))
+    # Capable: query -> filter (reads the user's camera/zone list, does date arithmetic in the user's timezone).
+    ai_search_model: str = Field(default="claude-sonnet-5-5", validation_alias=AliasChoices("AI_SEARCH_MODEL"))
+    ai_request_timeout_seconds: float = Field(
+        default=30.0, gt=0, le=600, validation_alias=AliasChoices("AI_REQUEST_TIMEOUT_SECONDS"),
+    )
+    # SDK retries (429 / 5xx / connection) inside one call.
+    ai_max_retries: int = Field(default=2, ge=0, le=5, validation_alias=AliasChoices("AI_MAX_RETRIES"))
+    # Descriptions: process-wide rate limit and queue; budget is per camera owner and UTC day.
+    ai_describe_max_per_minute: int = Field(
+        default=10, ge=1, le=600, validation_alias=AliasChoices("AI_DESCRIBE_MAX_PER_MINUTE"),
+    )
+    ai_describe_daily_budget_usd: float = Field(
+        default=0.50, ge=0, validation_alias=AliasChoices("AI_DESCRIBE_DAILY_BUDGET_USD"),
+    )
+    ai_describe_queue_size: int = Field(default=100, ge=1, validation_alias=AliasChoices("AI_DESCRIBE_QUEUE_SIZE"))
+    # The crop sent to Claude is shrunk so its longest side is at most this many pixels.
+    ai_describe_image_max_side: int = Field(
+        default=512, ge=128, le=2048, validation_alias=AliasChoices("AI_DESCRIBE_IMAGE_MAX_SIDE"),
+    )
+    # Search: per user.
+    ai_search_max_per_minute: int = Field(
+        default=6, ge=1, le=600, validation_alias=AliasChoices("AI_SEARCH_MAX_PER_MINUTE"),
+    )
+    ai_search_daily_budget_usd: float = Field(
+        default=0.25, ge=0, validation_alias=AliasChoices("AI_SEARCH_DAILY_BUDGET_USD"),
+    )
+    ai_search_max_results: int = Field(default=24, ge=1, le=100, validation_alias=AliasChoices("AI_SEARCH_MAX_RESULTS"))
+    # Used when the browser does not send its IANA timezone.
+    search_default_timezone: str = Field(
+        default="Asia/Ho_Chi_Minh", validation_alias=AliasChoices("SEARCH_DEFAULT_TIMEZONE"),
+    )
+    # USD per million tokens (input, output) of the two models, for the cost counters and the budgets.
+    # Defaults are the published prices of the default models; update them together with the model ids.
+    ai_describe_price_in_per_mtok: float = Field(
+        default=0.10, ge=0, validation_alias=AliasChoices("AI_DESCRIBE_PRICE_IN_PER_MTOK"),
+    )
+    ai_describe_price_out_per_mtok: float = Field(
+        default=0.50, ge=0, validation_alias=AliasChoices("AI_DESCRIBE_PRICE_OUT_PER_MTOK"),
+    )
+    ai_search_price_in_per_mtok: float = Field(
+        default=2.00, ge=0, validation_alias=AliasChoices("AI_SEARCH_PRICE_IN_PER_MTOK"),
+    )
+    ai_search_price_out_per_mtok: float = Field(
+        default=10.00, ge=0, validation_alias=AliasChoices("AI_SEARCH_PRICE_OUT_PER_MTOK"),
+    )
+    # How long a camera's opt-in flag and a user's cameras/zones are cached (a toggle takes effect within this).
+    ai_opt_in_cache_seconds: float = Field(
+        default=30.0, ge=0, le=3600, validation_alias=AliasChoices("AI_OPT_IN_CACHE_SECONDS"),
+    )
+    # Tokenized snapshot URLs (<img src>) of the search results.
+    snapshot_token_ttl_seconds: int = Field(
+        default=900, ge=30, le=86400, validation_alias=AliasChoices("SNAPSHOT_TOKEN_TTL_SECONDS"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,
@@ -495,6 +557,7 @@ class Settings(BaseSettings):
         "redis_url",
         "mediamtx_playback_public_url",
         "event_consumer_name",
+        "anthropic_api_key",
     )
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:

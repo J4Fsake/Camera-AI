@@ -14,8 +14,42 @@ export type Database = {
   };
   public: {
     Tables: {
+      ai_usage: {
+        Row: {
+          calls: number;
+          cost_usd: number;
+          day: string;
+          input_tokens: number;
+          kind: string;
+          output_tokens: number;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          calls?: number;
+          cost_usd?: number;
+          day: string;
+          input_tokens?: number;
+          kind: string;
+          output_tokens?: number;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          calls?: number;
+          cost_usd?: number;
+          day?: string;
+          input_tokens?: number;
+          kind?: string;
+          output_tokens?: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       cameras: {
         Row: {
+          ai_descriptions_enabled: boolean;
           created_at: string | null;
           device_token_created_at: string | null;
           device_token_hash: string | null;
@@ -30,6 +64,7 @@ export type Database = {
           user_id: string;
         };
         Insert: {
+          ai_descriptions_enabled?: boolean;
           created_at?: string | null;
           device_token_created_at?: string | null;
           device_token_hash?: string | null;
@@ -44,6 +79,7 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          ai_descriptions_enabled?: boolean;
           created_at?: string | null;
           device_token_created_at?: string | null;
           device_token_hash?: string | null;
@@ -96,6 +132,8 @@ export type Database = {
       };
       events: {
         Row: {
+          ai_description: Json | null;
+          ai_search: unknown;
           camera_id: string;
           created_at: string;
           id: string;
@@ -111,6 +149,7 @@ export type Database = {
           zone_names: string[];
         };
         Insert: {
+          ai_description?: Json | null;
           camera_id: string;
           created_at?: string;
           id?: string;
@@ -126,6 +165,7 @@ export type Database = {
           zone_names?: string[];
         };
         Update: {
+          ai_description?: Json | null;
           camera_id?: string;
           created_at?: string;
           id?: string;
@@ -508,12 +548,50 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      ai_usage_add: {
+        Args: {
+          p_calls: number;
+          p_cost_usd: number;
+          p_day: string;
+          p_input_tokens: number;
+          p_kind: string;
+          p_output_tokens: number;
+          p_user_id: string;
+        };
+        Returns: undefined;
+      };
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"];
           _user_id: string;
         };
         Returns: boolean;
+      };
+      search_events: {
+        Args: {
+          p_camera_ids: string[];
+          p_identity?: string | null;
+          p_limit?: number;
+          p_text_terms?: string[];
+          p_time_from?: string | null;
+          p_time_to?: string | null;
+          p_tod_from?: string | null;
+          p_tod_to?: string | null;
+          p_tz?: string;
+          p_user_id: string;
+          p_zone_names?: string[];
+        };
+        Returns: {
+          ai_description: Json | null;
+          camera_id: string;
+          id: string;
+          identity_name: string | null;
+          rank: number;
+          snapshot_path: string | null;
+          started_at: string;
+          user_id: string;
+          zone_names: string[];
+        }[];
       };
     };
     Enums: {

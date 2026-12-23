@@ -229,6 +229,74 @@ export async function getCameraStatus(camera: ServerCamera): Promise<CameraStatu
   return (await response.json()) as CameraStatus;
 }
 
+export interface EventDescription {
+  person_visible?: boolean;
+  clothing?: string;
+  carrying?: string;
+  action?: string;
+  description?: string;
+}
+
+export interface EventSearchFilter {
+  camera_ids: string[];
+  time_from: string | null;
+  time_to: string | null;
+  time_of_day_from: string | null;
+  time_of_day_to: string | null;
+  zone_names: string[];
+  identity: string | null;
+  text_terms: string[];
+}
+
+export interface EventSearchResult {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  started_at: string;
+  zone_names: string[];
+  identity_name: string | null;
+  description: EventDescription | null;
+  /** Absolute URL for `<img src>` (short-lived token), null when the event has no snapshot. */
+  snapshotUrl: string | null;
+  /** Epoch seconds of the event, for the playback page. */
+  playbackAt: number | null;
+}
+
+export interface EventSearchResponse {
+  query: string;
+  timezone: string;
+  /** What the model understood (times in the user's timezone): show it so the user can check. */
+  filter: EventSearchFilter;
+  notes: string[];
+  results: EventSearchResult[];
+  usage: { model: string; input_tokens: number; output_tokens: number; cost_usd: number };
+}
+
+/**
+ * Natural-language search over the user's own events (`POST /events/search`, P5-1). The server turns the
+ * question into a filter with Claude; the browser's timezone is sent so "hôm qua" / "sau 10 giờ tối" mean
+ * the user's clock.
+ */
+export async function searchEvents(query: string, limit?: number): Promise<EventSearchResponse> {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const data = await apiPost<
+    Omit<EventSearchResponse, "results"> & {
+      results: (Omit<EventSearchResult, "snapshotUrl" | "playbackAt"> & {
+        snapshot_url: string | null;
+        playback: { at: number | null };
+      })[];
+    }
+  >("/events/search", { query, timezone, limit });
+  return {
+    ...data,
+    results: data.results.map(({ snapshot_url, playback, ...rest }) => ({
+      ...rest,
+      snapshotUrl: snapshot_url ? apiUrl(snapshot_url) : null,
+      playbackAt: playback?.at ?? null,
+    })),
+  };
+}
+
 /** Tell the server the user's notification accounts changed (it caches them per user for ~60 s). */
 export async function refreshNotificationAccounts(): Promise<void> {
   await apiPost("/notification-accounts/refresh");
