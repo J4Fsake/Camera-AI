@@ -91,3 +91,17 @@ Trước P1-4 upload chạy embedding ngay trên event loop (PERF-9: WS ingest v
 - **S4 (4 camera)**: RAM đỉnh **734–735 → 490–492 MB** (−245 MB, bớt 3 bản YOLO + ORT session); tổng throughput **11.6–15.8 → 22.0–24.8 fps** (≈ ×1.6–2.1); FPS từng camera **2.5–5.4 (lệch) → 5.5–6.2 (bằng nhau từng camera)**; YOLO p50 441–658 ms → 78–90 ms (4 session song song, mỗi session spin 1 luồng/nhân, tranh nhau hết CPU; nay 1 session chạy tuần tự); độ trễ end-to-end p50/p95 584–746 / 809–1062 → 352–385 / 449–507 ms. Thời gian chờ trong engine p50 250–264 ms ≈ 3 camera × 1 lần infer: 4 camera với frame_skip 2 cần ~30 lần infer/s, 1 session chỉ làm được ~11/s, nên pipeline vẫn bão hòa (FPS < 15, frame rơi ở `ingest_queue`), nhưng chia đều cho mọi camera.
 - **S3 (1 camera)**: không thụt lùi (14.4 → 15.0 fps, 36 → 1 frame rơi, RAM 450 → 456 MB); thời gian chờ engine p50 0.5 ms.
 - **Một lần load model**: log server (`run_bench` không lọc stdout) có 8 dòng `Loading …best.onnx for ONNX Runtime inference` với 4 camera trên main (Ultralytics in 2 dòng cho mỗi model), 2 dòng trên P1-5; với `--log-level INFO` engine log đúng 1 dòng `Inference engine ultralytics-onnx: detector loaded … (load #1)`, sau đó 4 dòng `recorder created`.
+
+### P2-1 — Băng thông vào mỗi camera: JPEG/WS vs H.264/RTSP (2026-12-23)
+
+Cùng nguồn và cùng nội dung: `tools/bench/sim_cameras.py`, video `ronaldo_video_1.mp4` từ 50 s, đoạn lặp 20 s, resize 640x360, 15 fps, timestamp burn-in giống nhau, 1 camera, 60 s mỗi lượt. Đo **payload video** phía camera (WS: tổng byte JPEG đã gửi; RTSP: tổng byte H.264 do ffmpeg mã hoá, đếm qua output `tee` ra stdout). Đích: server offline (`run_server_offline.py --pipeline-mode media_server`, AI tắt) cho WS; MediaMTX 1.23.0 trong Docker Desktop cho RTSP.
+
+| Đường ingest | Mã hoá | FPS gửi | Băng thông vào / cam | Byte / frame | Ghi chú |
+|---|---|---|---|---|---|
+| JPEG / WebSocket (`--mode ws`, như `Clients/camera*.py`) | JPEG q80 từng frame | 15.00 | **3.23 Mbit/s** | 26.9 KB | 898 frame / 24.2 MB |
+| H.264 / RTSP (`--mode rtsp`, như `Clients/camera_rtsp.py`) | libx264 ultrafast, zerolatency, GOP 15 (1 s), 800k | 15.01 | **0.70 Mbit/s** | 5.9 KB | 900 frame / 5.3 MB; segment fMP4 MediaMTX ghi được: 59.93 s, 5.29 MB = 0.706 Mbit/s (ghi không re-encode) |
+
+- **Giảm ×4.6** băng thông vào (và dung lượng ghi) mỗi camera; 10 camera: ~32 → ~7 Mbit/s. Ở 800k chất lượng H.264 thấp hơn JPEG q80 một chút ở cảnh nhiều chuyển động; nếu cần nét hơn, `--bitrate 1500k` vẫn chỉ bằng ~½ JPEG (bitrate mục tiêu, chưa đo chất lượng).
+- Trên dây còn overhead RTP/RTSP-interleaved (12 + 4 byte mỗi gói ~1.4 KB, ≈ 1 % payload); MediaMTX báo số byte thật ở metric `rtsp_sessions_inbound_bytes` / `paths_inbound_bytes` (Prometheus job `mediamtx`).
+- MediaMTX ghi segment đúng 60.0 s (`recordSegmentDuration: 60s`, cắt ở keyframe; segment đầu/cuối ngắn hơn theo lúc camera bắt đầu/ngừng), `ffprobe` đọc được, `/get` của playback server ghép 30 s qua ranh giới hai segment ra đúng 30.06 s.
+- Encode H.264 chuyển sang phía camera (ffmpeg libx264 ultrafast; trên Raspberry Pi dùng encoder phần cứng, xem `Clients/README.md`). Server không còn decode JPEG từ WS khi AI đọc RTSP (P2-2).

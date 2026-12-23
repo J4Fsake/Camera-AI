@@ -130,7 +130,7 @@ class StreamRecorder:
             segment_seconds=settings.recording_segment_seconds,
             queue_frames=settings.recording_queue_frames,
             crf=settings.recording_crf,
-        ) if settings.recording_enabled else None
+        ) if settings.api_recording_enabled else None  # media_server mode: MediaMTX records
 
         # -----------------------------
         # FPS meter

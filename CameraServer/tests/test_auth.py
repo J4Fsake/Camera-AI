@@ -362,7 +362,9 @@ def app_client():
 
 from app.main import app as _app  # noqa: E402
 
-PUBLIC_PATHS = {"/healthz", "/readyz", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc", "/metrics"}
+PUBLIC_PATHS = {"/healthz", "/readyz", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc", "/metrics", "/internal/mediamtx/auth"}
+# /internal/mediamtx/auth authenticates its caller (hook secret / private network) and judges the
+# credentials in its body instead of a user JWT: covered by tests/test_mediamtx_auth.py.
 API_ROUTES = sorted(
     {(r.path, m) for r in _app.routes if isinstance(r, APIRoute) and r.path not in PUBLIC_PATHS for m in r.methods}
 )

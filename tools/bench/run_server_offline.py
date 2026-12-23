@@ -12,6 +12,8 @@ Nothing in ``CameraServer/app`` is changed: before importing the app this script
 Auth (P0-4) stays on, with bench credentials: every UUID camera exists, is owned by
 ``bench_common.BENCH_USER_ID`` and accepts the device token ``--device-token`` (default
 "bench-device-token"); user JWTs are HS256-signed with ``--jwt-secret`` (sim_viewers.py mints them).
+The MediaMTX auth hook (P2-1) accepts the internal credential ``internal`` /
+``--mediamtx-internal-password`` and, with ``--mediamtx-hook-secret``, requires that hook secret.
 
     python tools/bench/run_server_offline.py --ai on --port 8000
 """
@@ -29,7 +31,14 @@ REPO = Path(__file__).resolve().parents[2]
 SERVER_DIR = REPO / "CameraServer"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bench_common import BENCH_USER_ID, DEFAULT_DEVICE_TOKEN, DEFAULT_JWT_SECRET, OFFLINE_SUPABASE_URL  # noqa: E402
+from bench_common import (  # noqa: E402
+    BENCH_USER_ID,
+    DEFAULT_DEVICE_TOKEN,
+    DEFAULT_JWT_SECRET,
+    DEFAULT_MEDIAMTX_INTERNAL_PASSWORD,
+    DEFAULT_MEDIAMTX_INTERNAL_USER,
+    OFFLINE_SUPABASE_URL,
+)
 
 # Central band (normalised 0-1) down to the bottom edge: people in the middle trigger intrusion events
 # with either anchor (the default "foot" point of someone cut off by the frame edge is at y = 1.0).
@@ -49,6 +58,11 @@ def main() -> None:
                     help="dir with known_faces/ and known_face_embeddings/ copied into the data dir")
     ap.add_argument("--device-token", default=DEFAULT_DEVICE_TOKEN, help="device token accepted for every camera")
     ap.add_argument("--jwt-secret", default=DEFAULT_JWT_SECRET, help="HS256 secret for user JWTs (bench only)")
+    ap.add_argument("--pipeline-mode", choices=["legacy_ws", "media_server"], default="legacy_ws",
+                    help="media_server: no API SegmentWriter (MediaMTX records)")
+    ap.add_argument("--mediamtx-hook-secret", default="", help="secret MediaMTX must send to the auth hook")
+    ap.add_argument("--mediamtx-internal-password", default=DEFAULT_MEDIAMTX_INTERNAL_PASSWORD,
+                    help="password of the MediaMTX internal credential (bench only)")
     ap.add_argument("--log-level", default="WARNING",
                     help="server log level (INFO shows recorder / model-load lines)")
     ap.add_argument("--no-zone", action="store_true", help="do not define a restricted zone")
@@ -71,6 +85,9 @@ def main() -> None:
         "GMAIL_USER": "", "GMAIL_APP_PASSWORD": "", "TELEGRAM_BOT_TOKEN": "",
         "gmail": "", "app_password": "", "telegram_bot_token": "",
         "METRICS_TOKEN": "", "LOG_LEVEL": args.log_level.upper(),
+        "PIPELINE_MODE": args.pipeline_mode, "MEDIAMTX_HOOK_SECRET": args.mediamtx_hook_secret,
+        "MEDIAMTX_INTERNAL_USER": DEFAULT_MEDIAMTX_INTERNAL_USER,
+        "MEDIAMTX_INTERNAL_PASSWORD": args.mediamtx_internal_password,
         "RECORDINGS_PATH": str(data_dir / "recordings"),
         "SAVED_IMAGES_PATH": str(data_dir / "saved_images"),
         "KNOWN_FACES_PATH": str(data_dir / "known_faces"),
@@ -135,7 +152,8 @@ def main() -> None:
     import uvicorn
     import app.main  # noqa: F401  (builds the singletons after the stubs are in place)
 
-    print(f"[offline-server] ai={args.ai} face={face} device_token={args.device_token!r} data={data_dir}", flush=True)
+    print(f"[offline-server] ai={args.ai} face={face} pipeline={args.pipeline_mode} "
+          f"device_token={args.device_token!r} data={data_dir}", flush=True)
     try:
         uvicorn.run(app.main.app, host=args.host, port=args.port, log_level="warning")
     finally:
