@@ -28,6 +28,8 @@ services:
       MEDIAMTX_HOOK_SECRET: ${MEDIAMTX_HOOK_SECRET:-}
       # Control messages (zones / embeddings / feature flags) to the AI worker.
       REDIS_URL: redis://redis:6379/0
+      # P2-5: the API lists recordings through MediaMTX's playback server on the compose network.
+      MEDIAMTX_PLAYBACK_URL: http://mediamtx:9996
     volumes:
       - ./CameraServer/storage:/app/storage
     depends_on:
