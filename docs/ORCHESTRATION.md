@@ -68,7 +68,10 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 
 | Task | Model/effort | Branch | PR | State | Notes |
 |---|---|---|---|---|---|
-| P0-2 | opus/high | task/P0-2 | — | RUNNING | wave 1 |
+| P0-2 | opus/high | task/P0-2 | #2 | MERGED | wave 1; cleaned up. New OPS-6 (no H.264 in Linux OpenCV) |
+| P0-3 | opus/medium | task/P0-3 | — | RUNNING | wave 2 |
+| P0-6 | sonnet/high | task/P0-6 | — | RUNNING | wave 2 |
+| P4-1 | sonnet/medium | task/P4-1 | — | RUNNING | wave 2 |
 
 ## Cleanup (after each merge, and at the very end)
 
@@ -102,7 +105,8 @@ decide, commit, push, open a PR and merge it. Work autonomously to completion.
    migrations against the real Supabase project, rotating secrets, deleting user data. Write the
    steps for the user in the PR body and in the task's Changelog line instead.
 6. Verify per the brief's "Kiểm chứng". If a step cannot run (no camera, no Supabase, no GPU), say so.
-   If tests/lint exist (after P4-1): pytest and npm run lint must pass.
+   If tests/lint exist (after P4-1): pytest and npm run lint must pass, and before merging wait for
+   CI with `gh pr checks <n> --watch`; fix failures before merging.
 7. Bookkeeping in the same branch: PLAN.md row → DONE, add one Changelog line at the END of the list
    (`2026-MM-DD · <ID> · what changed · measured numbers`), REVIEW IDs → `FIXED (<ID>)`, update
    CLAUDE.md if commands/architecture/API changed. Do NOT edit docs/ORCHESTRATION.md.
