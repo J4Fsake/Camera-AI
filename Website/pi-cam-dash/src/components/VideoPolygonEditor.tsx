@@ -189,18 +189,9 @@ export const VideoPolygonEditor = ({
 
       if (error) throw error;
 
-      // Get camera stream_url to send update to camera
-      const { data: camera, error: cameraError } = await supabase
-        .from("cameras")
-        .select("id, stream_url")
-        .eq("id", cameraId)
-        .single();
-
-      if (cameraError) throw cameraError;
-
-      // Send POST request to camera to update zones
+      // Tell the server to reload the camera's zones
       try {
-        await apiPost(camera, "/update_zone", { camera_id: cameraId });
+        await apiPost("/update_zone", { camera_id: cameraId });
       } catch (fetchError) {
         console.error(
           "Error sending update_zone request to camera:",

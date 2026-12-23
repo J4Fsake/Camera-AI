@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Internal"], include_in_schema=False)
 
-_FIELDS = ("action", "path", "user", "password", "token", "ip", "protocol")
+_FIELDS = ("action", "path", "user", "password", "token", "ip", "protocol", "query")
 
 
 def _basic_password(header: str) -> Optional[str]:

@@ -29,6 +29,7 @@ import logging
 import re
 from dataclasses import dataclass
 from typing import Optional
+from urllib.parse import parse_qs
 
 from app.core.auth import AuthUnavailable
 from app.core.tokens import TokenError, WrongCameraError, verify_viewer_token
@@ -52,6 +53,7 @@ class HookRequest:
     token: str = ""
     ip: str = ""
     protocol: str = ""
+    query: str = ""      # raw query string of the request (``<video src=".../get?...&token=...">`` carries the token here)
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,14 @@ class Decision:
 def camera_id_from_path(path: str) -> Optional[str]:
     match = _CAMERA_PATH.match(path or "")
     return match.group(1).lower() if match else None
+
+
+def _query_token(query: str) -> str:
+    """``token`` from a raw query string ('' if absent)."""
+    if not query:
+        return ""
+    values = parse_qs(query, keep_blank_values=False).get("token")
+    return values[0] if values else ""
 
 
 def _secret_equal(given: Optional[str], expected: Optional[str]) -> bool:
@@ -98,6 +108,10 @@ class MediaMTXAuthorizer:
         action = (req.action or "").lower()
         # Bearer header (WHIP/WHEP/HLS/playback) arrives as `token`; RTSP/basic auth as `password`.
         secret = req.token or req.password
+        if not secret and action in ("read", "playback"):
+            # Browsers cannot send an Authorization header from <video>/<img>: the viewer token may
+            # ride in the URL (P2-5). Never for publish: a device token must not end up in a URL log.
+            secret = _query_token(req.query)
 
         if action == "metrics":
             if self.metrics_anonymous or self._is_internal(req):

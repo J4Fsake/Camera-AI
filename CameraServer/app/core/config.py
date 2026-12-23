@@ -271,6 +271,30 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("MEDIAMTX_INTERNAL_PASSWORD"),
     )
+    # MediaMTX playback server (P2-5: /list and /get over the recorded segments). The API calls it
+    # server-side for GET /cameras/{id}/recordings; the browser gets URLs under the *public* base.
+    mediamtx_playback_url: str = Field(
+        default="http://localhost:9996",
+        validation_alias=AliasChoices("MEDIAMTX_PLAYBACK_URL"),
+    )
+    # Base URL the browser uses for the playback server. Empty = same host name the request came to,
+    # port from MEDIAMTX_PLAYBACK_URL (right for the compose stack on one machine); set it when a
+    # reverse proxy (P2-3) publishes the playback server under another name / TLS.
+    mediamtx_playback_public_url: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("MEDIAMTX_PLAYBACK_PUBLIC_URL"),
+    )
+    # One playback URL covers at most this much video (MediaMTX stitches segments inside it, so segment
+    # boundaries are seamless; /get is not seekable, so a seek asks for a new URL).
+    playback_chunk_max_seconds: int = Field(
+        default=600, ge=10, le=3600,
+        validation_alias=AliasChoices("PLAYBACK_CHUNK_MAX_SECONDS"),
+    )
+    # Timeout of the API's own calls to the MediaMTX playback server.
+    mediamtx_playback_timeout_seconds: float = Field(
+        default=5.0, gt=0, le=60,
+        validation_alias=AliasChoices("MEDIAMTX_PLAYBACK_TIMEOUT_SECONDS"),
+    )
     # Let Prometheus scrape MediaMTX's /metrics without credentials (keep the metrics port off the host).
     mediamtx_metrics_anonymous: bool = Field(
         default=True,
@@ -398,6 +422,7 @@ class Settings(BaseSettings):
         "mediamtx_hook_secret",
         "mediamtx_internal_password",
         "redis_url",
+        "mediamtx_playback_public_url",
     )
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:

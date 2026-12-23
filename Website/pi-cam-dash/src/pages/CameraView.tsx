@@ -17,7 +17,13 @@ import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Video, Plus, Trash2 } from "lucide-react";
 import { PolygonOverlay } from "@/components/PolygonOverlay";
 import { VideoPolygonEditor } from "@/components/VideoPolygonEditor";
-import { apiPost, closeStream, getCameraStatus, getStreamUrl } from "@/lib/api";
+import {
+  apiBaseUrl,
+  apiPost,
+  closeStream,
+  getCameraStatus,
+  getStreamUrl,
+} from "@/lib/api";
 
 // How often the online indicator asks the server (GET /cameras/{id}/status).
 const STATUS_POLL_MS = 5000;
@@ -25,7 +31,6 @@ const STATUS_POLL_MS = 5000;
 interface Camera {
   id: string;
   name: string;
-  stream_url: string;
   location: string | null;
   is_online: boolean;
 }
@@ -96,7 +101,7 @@ const CameraView = () => {
   // Trạng thái trực tuyến do server báo (camera có đang gửi hình không). `cameras.is_online` cũng do
   // server ghi; trình duyệt không ghi nữa.
   useEffect(() => {
-    if (!camera?.stream_url) return;
+    if (!camera?.id) return;
     let cancelled = false;
     const poll = async () => {
       try {
@@ -120,7 +125,7 @@ const CameraView = () => {
       window.clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera?.id, camera?.stream_url]);
+  }, [camera?.id]);
 
   const refreshStream = async () => {
     const cam = cameraRef.current;
@@ -141,7 +146,7 @@ const CameraView = () => {
     const cam = cameraRef.current;
     streamTokenRef.current = null;
     if (token && cam) {
-      closeStream(cam, token).catch((error) =>
+      closeStream(token).catch((error) =>
         console.error("Error closing stream:", error)
       );
     }
@@ -161,22 +166,20 @@ const CameraView = () => {
       setCamera(data);
 
       // Lấy token xem live ngắn hạn (gắn với camera này) từ server bằng JWT của user
-      if (data.stream_url) {
-        try {
-          const session = await getStreamUrl(data);
-          streamTokenRef.current = session.token;
-          setStreamUrl(session.url);
-        } catch (err) {
-          console.error("Error authenticating with camera:", err);
-          toast({
-            variant: "destructive",
-            title: "Lỗi kết nối",
-            description:
-              err instanceof Error ? err.message : "Không thể kết nối với camera",
-          });
-          navigate("/dashboard");
-          return;
-        }
+      try {
+        const session = await getStreamUrl(data);
+        streamTokenRef.current = session.token;
+        setStreamUrl(session.url);
+      } catch (err) {
+        console.error("Error authenticating with camera:", err);
+        toast({
+          variant: "destructive",
+          title: "Lỗi kết nối",
+          description:
+            err instanceof Error ? err.message : "Không thể kết nối với camera",
+        });
+        navigate("/dashboard");
+        return;
       }
     } catch (error: any) {
       toast({
@@ -227,7 +230,7 @@ const CameraView = () => {
       // Send POST request to camera to update zones
       if (camera && id) {
         try {
-          await apiPost(camera, "/update_zone", { camera_id: id });
+          await apiPost("/update_zone", { camera_id: id });
         } catch (fetchError) {
           console.error(
             "Error sending update_zone request to camera:",
@@ -281,6 +284,14 @@ const CameraView = () => {
         <p className="text-muted-foreground">Đang tải...</p>
       </div>
     );
+  }
+
+  // Configuration display: the one server every camera talks to (VITE_API_BASE_URL).
+  let serverUrl = "—";
+  try {
+    serverUrl = apiBaseUrl();
+  } catch {
+    // not configured: the live view above already reported it
   }
 
   if (!camera) {
@@ -391,7 +402,7 @@ const CameraView = () => {
               <div>
                 <dt className="text-muted-foreground">Server URL:</dt>
                 <dd className="font-mono text-xs break-all">
-                  {camera.stream_url}
+                  {serverUrl}
                 </dd>
               </div>
             </dl>

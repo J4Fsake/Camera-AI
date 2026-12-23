@@ -49,7 +49,6 @@ import JSZip from "jszip";
 interface Camera {
   id: string;
   name: string;
-  stream_url: string;
   location: string | null;
 }
 
@@ -117,7 +116,7 @@ const Images = () => {
 
       const { data, error } = await supabase
         .from("cameras")
-        .select("id, name, stream_url, location")
+        .select("id, name, location")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false });
 
@@ -143,11 +142,9 @@ const Images = () => {
     setImages([]);
 
     try {
-      const data = await apiPost<{ days?: string[] }>(
-        selectedCamera,
-        "/image_days",
-        { camera_id: selectedCamera.id }
-      );
+      const data = await apiPost<{ days?: string[] }>("/image_days", {
+        camera_id: selectedCamera.id,
+      });
       setAvailableDays(data.days || []);
       if (data.days && data.days.length > 0) {
         setSelectedDay(data.days[0]);
@@ -176,7 +173,6 @@ const Images = () => {
 
     try {
       const response = await apiFetch(
-        selectedCamera,
         `/get_images/${selectedCamera.id}/${encodeURIComponent(selectedDay)}`
       );
 
@@ -367,7 +363,7 @@ const Images = () => {
 
     setDeleting(true);
     try {
-      await apiPost(selectedCamera, "/images/delete", {
+      await apiPost("/images/delete", {
         camera_id: selectedCamera.id,
         day: selectedDay,
         image_name: imageToDelete.name,

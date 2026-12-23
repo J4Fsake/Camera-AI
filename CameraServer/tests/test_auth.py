@@ -385,6 +385,8 @@ def _request_kwargs(path, method, *, as_user):
         kwargs["params"] = params
     elif path == "/play_video":
         kwargs["params"] = {"camera_id": CAM_A, "filename": "2025-01-10/record_101010.mp4"}
+    elif path.endswith("/playback-url"):
+        kwargs["params"] = {"start": "2026-01-01T00:00:00+00:00"}
     elif path == "/known_faces/upload":
         kwargs["data"] = {"camera_id": CAM_A, "album_name": "bob"}
         kwargs["files"] = [("files", ("a.jpg", b"\xff\xd8\xff", "image/jpeg"))]
@@ -407,6 +409,7 @@ def test_route_inventory():
         "/known_faces/upload", "/known_faces/delete", "/update_zone",
         "/cameras/{camera_id}/features/face-recognition", "/cameras/{camera_id}/features/person-detection",
         "/cameras/{camera_id}/status", "/notification-accounts/refresh",
+        "/cameras/{camera_id}/recordings", "/cameras/{camera_id}/playback-url",
     }
 
 

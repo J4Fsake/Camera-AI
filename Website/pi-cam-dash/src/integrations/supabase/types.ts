@@ -25,7 +25,7 @@ export type Database = {
           location: string | null;
           name: string;
           person_detection_enabled: boolean | null;
-          stream_url: string;
+          stream_url: string | null;
           updated_at: string | null;
           user_id: string;
         };
@@ -39,7 +39,7 @@ export type Database = {
           location?: string | null;
           name: string;
           person_detection_enabled?: boolean | null;
-          stream_url: string;
+          stream_url?: string | null;
           updated_at?: string | null;
           user_id: string;
         };
@@ -53,7 +53,7 @@ export type Database = {
           location?: string | null;
           name?: string;
           person_detection_enabled?: boolean | null;
-          stream_url?: string;
+          stream_url?: string | null;
           updated_at?: string | null;
           user_id?: string;
         };
