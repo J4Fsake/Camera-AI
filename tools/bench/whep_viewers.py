@@ -47,34 +47,32 @@ async def open_session(args, jwt):
             raise RuntimeError("server offers no WHEP url (not media_server mode?)")
         whep = httpx.URL(args.server).join(whep)
         pc = RTCPeerConnection()
+        track_future = asyncio.get_running_loop().create_future()   # `track` fires inside setRemoteDescription
+
+        @pc.on("track")
+        def on_track(track):
+            if not track_future.done():
+                track_future.set_result(track)
+
         pc.addTransceiver("video", direction="recvonly")
         await pc.setLocalDescription(await pc.createOffer())
         r = await c.post(str(whep), content=pc.localDescription.sdp,
                          headers={"Authorization": f"Bearer {data['token']}", "Content-Type": "application/sdp"})
         r.raise_for_status()
         await pc.setRemoteDescription(RTCSessionDescription(sdp=r.text, type="answer"))
-        return pc
+        return pc, track_future
 
 
 async def viewer(idx, args, jwt, deadline, stats):
     st = stats[idx] = {"frames": 0, "lat_ms": [], "error": None}
     measure = idx < args.latency_viewers
     try:
-        pc = await open_session(args, jwt)
+        pc, track_future = await open_session(args, jwt)
     except Exception as e:  # noqa: BLE001 - reported in the stats
         st["error"] = repr(e)
         return
-    done = asyncio.Event()
-    track_box = {}
-
-    @pc.on("track")
-    def on_track(track):
-        track_box["t"] = track
-        done.set()
-
     try:
-        await asyncio.wait_for(done.wait(), 15)
-        track = track_box["t"]
+        track = await asyncio.wait_for(track_future, 15)
         n = 0
         while time.time() < deadline:
             frame = await asyncio.wait_for(track.recv(), 10)

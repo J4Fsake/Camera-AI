@@ -55,6 +55,11 @@ def stack_fps(n):
     return None if r is None else r["fps_mean"]
 
 
+def stack_skip2_fps(n):
+    r = load(f"stack-S5skip2-cams{n}")
+    return None if r is None else r["fps_mean"]
+
+
 def label_end(ax, x, y, text, color, dy=0.0, dx=6):
     ax.annotate(text, (x, y), xytext=(dx, dy), textcoords="offset points", color=INK, fontsize=9, va="center",
                 bbox={"boxstyle": "square,pad=0.1", "fc": SURFACE, "ec": "none"})
@@ -62,8 +67,9 @@ def label_end(ax, x, y, text, color, dy=0.0, dx=6):
 
 def fps_vs_cameras():
     fig, (a, b) = plt.subplots(1, 2, figsize=(11, 4.2))
-    series = (("legacy_ws, 1 process (P1+P3-1)", ORANGE, legacy_fps, "o"),
-              ("media_server: MediaMTX + AI worker", BLUE, stack_fps, "s"))
+    series = (("legacy_ws (YOLO mỗi 2 frame)", ORANGE, legacy_fps, "o"),
+              ("worker, YOLO mỗi frame", BLUE, stack_fps, "s"),
+              ("worker, YOLO mỗi 2 frame", AQUA, stack_skip2_fps, "^"))
     for title, color, getter, marker in series:
         pts = [(n, getter(n)) for n in CAMS if getter(n) is not None]
         if not pts:
@@ -71,19 +77,19 @@ def fps_vs_cameras():
         xs, ys = zip(*pts)
         a.plot(xs, ys, color=color, marker=marker, mec=SURFACE, mew=2)
         b.plot(xs, [x * y for x, y in pts], color=color, marker=marker, mec=SURFACE, mew=2)
-        label_end(a, xs[-1], ys[-1], title.split(",")[0].split(":")[0], color)
-        label_end(b, xs[-1], xs[-1] * ys[-1], title.split(",")[0].split(":")[0], color)
+        label_end(a, xs[-1], ys[-1], title, color)
+        label_end(b, xs[-1], xs[-1] * ys[-1], title, color)
     bx, by = zip(*sorted(BASE_FPS_PER_CAM.items()))
     a.plot(bx, by, color=INK2, marker="D", ls="none", mec=SURFACE, mew=2)
     b.plot(bx, [x * y for x, y in zip(bx, by)], color=INK2, marker="D", ls="none", mec=SURFACE, mew=2)
     label_end(a, bx[-1], by[-1], "baseline P0-6", INK2, dy=8)
     a.axhline(10, color=INK2, ls=(0, (4, 3)), lw=1)
-    a.text(1.0, 10.4, "ngưỡng 10 fps", color=INK2, fontsize=9)
+    a.text(9.5, 10.4, "ngưỡng 10 fps", color=INK2, fontsize=9)
     for ax in (a, b):
         ax.set_xscale("log", base=2)
         ax.set_xticks(CAMS)
         ax.set_xticklabels([str(n) for n in CAMS])
-        ax.set_xlim(0.85, 24)
+        ax.set_xlim(0.85, 40)
         ax.set_xlabel("số camera (640x360, 15 fps, H.264 hoặc JPEG)")
         ax.set_ylim(bottom=0)
     a.set_ylabel("FPS xử lý mỗi camera")
@@ -99,11 +105,13 @@ def cpu_vs_viewers():
     xs = [0, 1, 5, 10, 20]
     legacy = {0: "legacy-S5-cams1", 1: "legacy-S3", 5: "legacy-viewers-5", 10: "legacy-viewers-10",
               20: "legacy-viewers-20"}
-    stack = {0: "stack-S5-cams1", 1: "stack-S3", 5: "stack-viewers-5", 10: "stack-viewers-10", 20: "stack-S6"}
+    # WebRTC viewers without a browser (whep_viewers.py): the Edge viewers of S3/S6 steal CPU from the worker
+    stack = {0: "stack-S5-cams1", 1: "stack-viewers-1light", 5: "stack-viewers-5light",
+             10: "stack-viewers-10light", 20: "stack-viewers-20light"}
     leg = {x: load(n)["cpu_mean"] for x, n in legacy.items() if load(n)}
     stk = {x: load(n)["stack_cpu_pct"] for x, n in stack.items() if load(n)}
     fig, (a, b) = plt.subplots(1, 2, figsize=(11, 4.2))
-    for data, color, name, marker in ((leg, ORANGE, "MJPEG (legacy_ws)", "o"), (stk, BLUE, "WebRTC (media_server)", "s")):
+    for data, color, name, marker in ((leg, ORANGE, "MJPEG, legacy_ws", "o"), (stk, BLUE, "WebRTC, media_server", "s")):
         if not data:
             continue
         px = sorted(data)
@@ -117,7 +125,7 @@ def cpu_vs_viewers():
         ax.set_xlim(-0.5, 27)
         ax.set_xlabel("số viewer cùng xem 1 camera")
     a.set_ylabel("CPU phía server (% của 1 nhân; máy có 1200)")
-    a.set_title("Tổng CPU server, AI bật")
+    a.set_title("Tổng CPU server (gồm AI), 1 camera")
     b.set_ylabel("CPU tăng thêm so với 0 viewer")
     b.set_title("Chi phí biên của viewer")
     b.axhline(0, color=INK2, lw=1)
@@ -132,6 +140,10 @@ def latency():
     ls3 = load("legacy-S3")
     if ls3 and ls3.get("latency_p50_ms") is not None:
         rows.append(("legacy_ws nay\nMJPEG, e2e", ls3["latency_p50_ms"], ls3["latency_p95_ms"], ORANGE))
+    em = load("legacy-edge-mjpeg-1")
+    if em:
+        rows.append(("legacy_ws nay\nMJPEG, glass-to-glass (Edge)", em["latency_ms"]["p50"], em["latency_ms"]["p95"],
+                     ORANGE))
     ss3 = load("stack-S3")
     if ss3 and ss3.get("viewers"):
         v = ss3["viewers"]
@@ -157,8 +169,14 @@ def latency():
         xs, p50, p95 = zip(*pts)
         b.plot(xs, p50, color=BLUE, marker="s", mec=SURFACE, mew=2)
         b.plot(xs, p95, color=BLUE, marker="s", mec=SURFACE, mew=2, alpha=0.45)
-        label_end(b, xs[-1], p50[-1], "p50", BLUE)
-        label_end(b, xs[-1], p95[-1], "p95", BLUE)
+        label_end(b, xs[-1], p50[-1], "p50 (20 Edge: máy quá tải)", BLUE, dy=-8)
+        label_end(b, xs[-1], p95[-1], "p95", BLUE, dy=4)
+    s6 = load("stack-S6light")
+    if s6 and s6.get("viewers"):
+        v = s6["viewers"]
+        b.plot([20], [v["glass_p50_ms"]], color=AQUA, marker="o", ls="none", mec=SURFACE, mew=2)
+        b.plot([20], [v["glass_p95_ms"]], color=AQUA, marker="o", ls="none", mec=SURFACE, mew=2, alpha=0.5)
+        label_end(b, 20, v["glass_p50_ms"], "1 Edge + 19 aiortc", AQUA, dy=-8)
     b.set_xticks([1, 5, 10, 20])
     b.set_xlim(0, 24)
     b.set_ylim(bottom=0)
@@ -188,7 +206,7 @@ def event_latency():
     ax.set_yticklabels([r[0] for r in rows])
     ax.invert_yaxis()
     ax.axvline(2.0, color=INK2, ls=(0, (4, 3)), lw=1)
-    ax.text(2.0, -0.55, " = thời gian giữ 2 s", color=INK2, fontsize=9)
+    ax.text(2.03, 0.5, "thời gian giữ 2 s", color=INK2, fontsize=9)
     ax.set_xlim(0, max(r[1]["p95"] for r in rows) * 1.6)
     ax.set_xlabel("giây từ events.started_at tới khi nhà cung cấp nhận tin (stub), 4 camera")
     ax.set_title("Độ trễ từ sự kiện xâm nhập tới thông báo")
