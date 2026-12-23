@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse
 import asyncio
 import logging
+from app.core.metrics import MJPEG_BYTES_SENT, MJPEG_FRAMES_SENT, MJPEG_VIEWERS
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ async def video_feed(request: Request, token: str, camera_id: str):
     recorder = camera_manager.get_or_create(camera_id)
 
     async def generate():
+        MJPEG_VIEWERS.labels(camera_id).inc()
         try:
             gen = recorder.generate_frames()
             # gen is a synchronous generator yielding bytes; iterate it in async function
@@ -49,9 +51,12 @@ async def video_feed(request: Request, token: str, camera_id: str):
                     logger.info("Viewer disconnected: token=%s... camera=%s", token[:8], camera_id)
                     break
 
+                MJPEG_FRAMES_SENT.labels(camera_id).inc()
+                MJPEG_BYTES_SENT.labels(camera_id).inc(len(frame))
                 yield frame
 
         finally:
+            MJPEG_VIEWERS.labels(camera_id).dec()
             # remove the event from mapping
             with token_events_lock:
                 evs = token_stop_events.get(token)

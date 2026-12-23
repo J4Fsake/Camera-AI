@@ -13,6 +13,9 @@ uvicorn[standard]==0.35.0
 python-multipart==0.0.20
 websockets==15.0.1
 
+# ---- Observability ----
+prometheus-client==0.27.0
+
 # ---- Config ----
 pydantic-settings==2.13.1
 python-dotenv==1.2.2

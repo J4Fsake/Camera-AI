@@ -1,0 +1,247 @@
+"""Run one benchmark scenario end to end and print a markdown row for docs/BENCHMARKS.md.
+
+Starts the offline server (run_server_offline.py), the camera simulator and the viewer simulators,
+samples the server process with psutil and /metrics before/after the measurement window, and prints
+the result.  Use --server-url to benchmark an already running server instead (then no CPU/RSS
+sampling unless --server-pid is given, and the camera must accept --password).
+
+    python tools/bench/run_bench.py --scenario S2 --duration 60 --video C:/path/video.mp4
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import date
+from pathlib import Path
+
+import httpx
+import psutil
+
+from bench_common import histogram_quantiles, metric_sum, parse_metrics
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+
+# name -> (cameras, viewers per camera, AI on)
+SCENARIOS = {
+    "S0": (1, 0, False),  # reference, not in docs/BENCHMARKS.md's standard list: no viewers at all
+    "S1": (1, 1, False),
+    "S2": (1, 5, False),
+    "S3": (1, 1, True),
+    "S4": (4, 2, True),
+}
+
+
+def git_rev() -> str:
+    try:
+        rev = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, text=True).strip()
+        dirty = subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO, text=True).strip()
+        return rev + ("+dirty" if dirty else "")
+    except Exception:
+        return "unknown"
+
+
+def scrape(client: httpx.Client, base: str, token: str | None) -> dict:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    r = client.get(f"{base}/metrics", headers=headers)
+    r.raise_for_status()
+    return parse_metrics(r.text)
+
+
+def wait_for(fn, timeout, what):
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        try:
+            if fn():
+                return
+        except Exception as e:
+            last = e
+        time.sleep(0.5)
+    raise SystemExit(f"timeout waiting for {what}: {last!r}")
+
+
+def process_tree(pid: int) -> list[psutil.Process]:
+    """The process and all its descendants (a Windows venv python.exe is a shim that spawns the real one)."""
+    try:
+        root = psutil.Process(pid)
+        return [root] + root.children(recursive=True)
+    except psutil.NoSuchProcess:
+        return []
+
+
+def kill_tree(p: subprocess.Popen) -> None:
+    for q in reversed(process_tree(p.pid)):
+        try:
+            q.terminate()
+        except psutil.NoSuchProcess:
+            pass
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        for q in process_tree(p.pid):
+            try:
+                q.kill()
+            except psutil.NoSuchProcess:
+                pass
+
+
+def fmt(v, nd=1, dash="-"):
+    return dash if v is None else f"{v:.{nd}f}"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--scenario", required=True, choices=sorted(SCENARIOS))
+    ap.add_argument("--duration", type=float, default=60, help="measurement window in seconds")
+    ap.add_argument("--warmup", type=float, default=10, help="seconds of traffic before measuring")
+    ap.add_argument("--video", default=os.environ.get("BENCH_VIDEO"), help="source video (or $BENCH_VIDEO)")
+    ap.add_argument("--start-sec", type=float, default=50.0)
+    ap.add_argument("--fps", type=float, default=15.0)
+    ap.add_argument("--size", default="640x360")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--password", default="bench")
+    ap.add_argument("--server-url", help="use this already running server (http://host:port)")
+    ap.add_argument("--server-pid", type=int, help="PID to sample when --server-url is used")
+    ap.add_argument("--metrics-token", help="bearer token for /metrics, if the server requires one")
+    ap.add_argument("--json", help="also write the raw result here")
+    args = ap.parse_args()
+    if not args.video:
+        sys.exit("--video (or $BENCH_VIDEO) is required")
+
+    n_cam, viewers_per_cam, ai = SCENARIOS[args.scenario]
+    base = args.server_url or f"http://127.0.0.1:{args.port}"
+    ws_base = base.replace("http://", "ws://").replace("https://", "wss://")
+    cam_ids = [f"bench-cam-{i + 1}" for i in range(n_cam)]
+    tmp = Path(tempfile.mkdtemp(prefix="bench-run-"))
+    procs: list[subprocess.Popen] = []
+    server_proc = None
+    py = sys.executable
+
+    try:
+        if not args.server_url:
+            server_proc = subprocess.Popen(
+                [py, str(HERE / "run_server_offline.py"), "--ai", "on" if ai else "off",
+                 "--port", str(args.port), "--password", args.password],
+                cwd=REPO / "CameraServer")
+            procs.append(server_proc)
+            pid = server_proc.pid
+        else:
+            pid = args.server_pid
+
+        client = httpx.Client(timeout=10)
+        wait_for(lambda: scrape(client, base, args.metrics_token), 180, "server /metrics")
+
+        cams_stats = tmp / "cams.json"
+        cams = subprocess.Popen(
+            [py, str(HERE / "sim_cameras.py"), "--n", str(n_cam), "--video", args.video,
+             "--start-sec", str(args.start_sec), "--fps", str(args.fps), "--size", args.size,
+             "--server", ws_base, "--duration", str(args.warmup + args.duration + 2),
+             "--stats", str(cams_stats)], cwd=HERE)
+        procs.append(cams)
+
+        # Wait until every camera's recorder exists and processes frames (loads the models on first
+        # connect, which can take several seconds), then warm up.
+        def all_cams_flowing():
+            m = scrape(client, base, args.metrics_token)
+            return all(metric_sum(m, "camera_frames_processed_total", camera=c) > 5 for c in cam_ids)
+        wait_for(all_cams_flowing, 180, "camera frames to flow")
+        time.sleep(args.warmup)
+
+        # Viewers run for exactly the measurement window.
+        view_stats = []
+        for cid in cam_ids if viewers_per_cam else []:
+            path = tmp / f"view-{cid}.json"
+            view_stats.append(path)
+            procs.append(subprocess.Popen(
+                [py, str(HERE / "sim_viewers.py"), "--m", str(viewers_per_cam), "--camera-id", cid,
+                 "--password", args.password, "--server", base, "--duration", str(args.duration),
+                 "--stats", str(path)], cwd=HERE))
+        time.sleep(3)  # let viewers connect before the window starts
+
+        before = scrape(client, base, args.metrics_token)
+        t0 = time.monotonic()
+        sampled = process_tree(pid) if pid else []
+        for q in sampled:
+            q.cpu_percent(None)
+        cpu_samples, rss_samples = [], []
+        while time.monotonic() - t0 < args.duration - 3:
+            time.sleep(1)
+            if sampled:
+                cpu_samples.append(sum(q.cpu_percent(None) for q in sampled))
+                rss_samples.append(sum(q.memory_info().rss for q in sampled) / 2**20)
+        after = scrape(client, base, args.metrics_token)
+        window = time.monotonic() - t0
+
+        for p in procs[1 if server_proc else 0:]:
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                kill_tree(p)
+
+        cam_json = json.loads(cams_stats.read_text()) if cams_stats.exists() else {"cameras": {}}
+        views = [json.loads(p.read_text()) for p in view_stats if p.exists()]
+
+        # ---- derive numbers ----
+        processed = [metric_sum(after, "camera_frames_processed_total", camera=c)
+                     - metric_sum(before, "camera_frames_processed_total", camera=c) for c in cam_ids]
+        received = sum(metric_sum(after, "camera_frames_received_total", camera=c)
+                       - metric_sum(before, "camera_frames_received_total", camera=c) for c in cam_ids)
+        dropped = sum(metric_sum(after, "camera_frames_dropped_total", camera=c)
+                      - metric_sum(before, "camera_frames_dropped_total", camera=c) for c in cam_ids)
+        fps_cam = sum(processed) / len(cam_ids) / window
+        n_det, (det50, det95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "detect")
+        _, (enc50, enc95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "encode_mjpeg")
+        _, (trk50, trk95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "track")
+        _, (fac50, fac95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "face")
+        _, (rec50, rec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "record")
+        _, (dec50, dec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "decode")
+        mj_frames = sum(metric_sum(after, "mjpeg_frames_sent_total", camera=c)
+                        - metric_sum(before, "mjpeg_frames_sent_total", camera=c) for c in cam_ids)
+        notif = metric_sum(after, "notifications_total") - metric_sum(before, "notifications_total")
+        cam_in = [c["mbit_s"] for c in cam_json["cameras"].values()]
+        lat50 = [v["latency_p50_ms"] for v in views if v.get("latency_p50_ms") is not None]
+        lat95 = [v["latency_p95_ms"] for v in views if v.get("latency_p95_ms") is not None]
+        ms = lambda x: None if x is None else x * 1000
+        cpu = sum(cpu_samples) / len(cpu_samples) if cpu_samples else None
+        rss = max(rss_samples) if rss_samples else None
+        uniq = [v["unique_fps_per_viewer"] for v in views]
+        raw = [v["raw_fps_per_viewer"] for v in views]
+
+        inference = (f"{fmt(ms(det50))} / {fmt(ms(det95))}" if n_det else "-")
+        notes = [f"{args.duration:.0f} s, {n_cam} cam, {viewers_per_cam * n_cam} viewer, AI {'on' if ai else 'off'}"]
+        notes.append(f"decode p50 {fmt(ms(dec50), 2)} ms")
+        notes.append(f"encode_mjpeg p50/p95 {fmt(ms(enc50))}/{fmt(ms(enc95))} ms")
+        if n_det:
+            notes.append(f"track p50/p95 {fmt(ms(trk50))}/{fmt(ms(trk95))} ms")
+        if fac50 is not None:
+            notes.append(f"face p50/p95 {fmt(ms(fac50))}/{fmt(ms(fac95))} ms")
+        notes.append(f"record p50 {fmt(ms(rec50), 2)} ms")
+        if uniq:
+            notes.append(f"viewer fps raw {sum(raw)/len(raw):.0f} / unique {sum(uniq)/len(uniq):.1f}")
+            notes.append(f"MJPEG {mj_frames / window:.0f} frames/s sent")
+        notes.append(f"dropped {dropped:.0f}/{received:.0f} frames")
+        if notif:
+            notes.append(f"{notif:.0f} notifications")
+
+        latency = (f"{fmt(sum(lat50)/len(lat50), 0)} / {fmt(sum(lat95)/len(lat95), 0)} ms" if lat50 else "-")
+        row = (f"| {date.today().isoformat()} | {git_rev()} | {args.scenario} | {fps_cam:.1f} | {inference} | "
+               f"{fmt(cpu, 0)} | {fmt(rss, 0)} | {fmt(sum(cam_in) / len(cam_in) if cam_in else None, 2)} Mbit/s | "
+               f"{latency} | {'; '.join(notes)} |")
+        print()
+        print(row)
+        if args.json:
+            Path(args.json).write_text(json.dumps({
+                "scenario": args.scenario, "row": row, "window_s": window, "cpu_samples": cpu_samples,
+                "rss_samples": rss_samples, "cameras": cam_json, "viewers": views}, indent=2))
+    finally:
+        for p in reversed(procs):
+            kill_tree(p)
+
+
+if __name__ == "__main__":
+    main()

@@ -9,6 +9,9 @@ from queue import Queue, Empty
 
 
 from app.core.config import RECORDINGS_PATH, settings
+from app.core.metrics import (
+    EVENT_QUEUE_DEPTH, FRAMES_DROPPED, FRAMES_PROCESSED, PIPELINE_FPS, stage_timer,
+)
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.uniface_recognizer import FaceRecognizer
 
@@ -78,6 +81,7 @@ class StreamRecorder:
         # -----------------------------
         self.in_queue = Queue(maxsize=2)
         self.event_queue = Queue(maxsize=50)
+        EVENT_QUEUE_DEPTH.labels(camera_id).set_function(self.event_queue.qsize)
 
         # -----------------------------
         # Recording config
@@ -113,6 +117,7 @@ class StreamRecorder:
         try:
             if self.in_queue.full():
                 self.in_queue.get_nowait()
+                FRAMES_DROPPED.labels(self.camera_id, "ingest_queue").inc()
             self.in_queue.put_nowait(frame_bgr)
         except:
             pass
@@ -130,6 +135,7 @@ class StreamRecorder:
                 continue
 
             self._update_fps()
+            FRAMES_PROCESSED.labels(self.camera_id).inc()
 
             with self.state_lock:
                 pd_enabled = self.person_detection_enabled
@@ -140,10 +146,12 @@ class StreamRecorder:
                 while not self.in_queue.empty():
                     try:
                         frame = self.in_queue.get_nowait()
+                        FRAMES_DROPPED.labels(self.camera_id, "worker_drain").inc()
                     except Empty:
                         break
 
-                self.drawer.draw_fps(frame, self.avg_fps)
+                with stage_timer("draw"):
+                    self.drawer.draw_fps(frame, self.avg_fps)
                 self._write_video(frame)
                 self.last_drawn_frame = frame.copy()
                 time.sleep(1 / self.fixed_fps)
@@ -153,10 +161,12 @@ class StreamRecorder:
 
                 # Detect
                 if self.frame_id % self.frame_skip == 0:
-                    last_detections = self.model.detect(frame)
+                    with stage_timer("detect"):
+                        last_detections = self.model.detect(frame)
 
                 # Track
-                tracked = self.tracker.update(last_detections, img=frame)
+                with stage_timer("track"):
+                    tracked = self.tracker.update(last_detections, img=frame)
 
                 # Zones
                 with self.state_lock:
@@ -225,9 +235,10 @@ class StreamRecorder:
                         )
 
                         if need_recognize:
-                            person = self.recognizer.recognize_face_in_bbox(
-                                frame, (x1, y1, x2, y2)
-                            )
+                            with stage_timer("face"):
+                                person = self.recognizer.recognize_face_in_bbox(
+                                    frame, (x1, y1, x2, y2)
+                                )
 
                             self.identity_last_try[track_id] = now
 
@@ -249,10 +260,11 @@ class StreamRecorder:
                         identity = {"name": "FR-OFF", "score": 0.0}
 
                     label = f'{identity["name"]} | ID:{track_id}'
-                    self.drawer.draw_box(
-                        frame, (x1, y1, x2, y2),
-                        "Green", label, "White"
-                    )
+                    with stage_timer("draw"):
+                        self.drawer.draw_box(
+                            frame, (x1, y1, x2, y2),
+                            "Green", label, "White"
+                        )
 
                 # -----------------------------
                 # Cleanup disappeared tracks (with timeout)
@@ -262,7 +274,8 @@ class StreamRecorder:
                         self.track_last_seen.pop(tid, None)
                         self.track_identities.pop(tid, None)
 
-            self.drawer.draw_fps(frame, self.avg_fps)
+            with stage_timer("draw"):
+                self.drawer.draw_fps(frame, self.avg_fps)
             self._write_video(frame)
 
             self.frame_id += 1
@@ -375,6 +388,7 @@ class StreamRecorder:
         now = time.time()
         if now - self.fps_start_time >= 1.0:
             self.avg_fps = self.fps_counter / (now - self.fps_start_time)
+            PIPELINE_FPS.labels(self.camera_id).set(self.avg_fps)
             self.fps_counter = 0
             self.fps_start_time = now
 
@@ -382,11 +396,12 @@ class StreamRecorder:
     # Video writing (GIỮ NGUYÊN)
     # ==============================================================
     def _write_video(self, frame):
-        if self.out is None or self.frame_count_for_rotation >= self.frames_per_video:
-            self._init_writer(frame)
-            self.frame_count_for_rotation = 0
-        self.out.write(frame)
-        self.frame_count_for_rotation += 1
+        with stage_timer("record"):
+            if self.out is None or self.frame_count_for_rotation >= self.frames_per_video:
+                self._init_writer(frame)
+                self.frame_count_for_rotation = 0
+            self.out.write(frame)
+            self.frame_count_for_rotation += 1
 
     def _init_writer(self, frame):
         if self.out:
@@ -461,7 +476,8 @@ class StreamRecorder:
             if frame is None:
                 time.sleep(0.05)
                 continue
-            ok, buffer = cv2.imencode(".jpg", frame)
+            with stage_timer("encode_mjpeg"):
+                ok, buffer = cv2.imencode(".jpg", frame)
             if ok:
                 yield (
                     b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"

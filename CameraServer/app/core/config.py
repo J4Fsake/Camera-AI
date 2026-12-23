@@ -74,6 +74,14 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("TELEGRAM_BOT_TOKEN"),
     )
 
+    # ---- Observability ----
+    # Bearer token required by GET /metrics. Empty = open (dev). Until P0-4 gives real auth, set it
+    # or firewall the port when the server is reachable from outside.
+    metrics_token: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("METRICS_TOKEN"),
+    )
+
     # ---- HTTP / logging ----
     # Comma-separated list, e.g. "http://localhost:8080,https://dash.example.com".
     cors_origins: Annotated[list[str], NoDecode] = Field(
@@ -107,7 +115,7 @@ class Settings(BaseSettings):
             raise ValueError("must not be empty")
         return value
 
-    @field_validator("gmail_user", "gmail_app_password", "telegram_bot_token")
+    @field_validator("gmail_user", "gmail_app_password", "telegram_bot_token", "metrics_token")
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:
         if value is None:

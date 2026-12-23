@@ -53,6 +53,11 @@ python Clients/camera1.py          # webcam index 1
 python Clients/camera2.py          # webcam index 0
 python Clients/camera1_video.py    # loops a video file; VIDEO_PATH is relative to cwd
 
+# Metrics + load simulation (P0-6; details in tools/bench/README.md). pip install -r tools/bench/requirements.txt
+curl localhost:8000/metrics                                   # Prometheus text; METRICS_TOKEN (optional) = Bearer token
+python tools/bench/run_bench.py --scenario S2 --duration 60 --video <file.mp4>   # starts an OFFLINE server (Supabase + notifications stubbed), simulators, prints a BENCHMARKS.md row
+python tools/bench/run_server_offline.py --ai on                 # just the offline server (password "bench" for any camera id)
+
 # Automated tests (no models, no network; markers `models`/`integration` are skipped by default)
 cd CameraServer && pytest -m "not models and not integration" && ruff check .
 
@@ -82,6 +87,8 @@ Frame flow:
 2. `_worker_loop`: if person detection is off → draw FPS, record, publish. Otherwise YOLO every `frame_skip`=5 frames → DeepSORT every frame → zones → `IntrusionManager` (point-in-polygon with `hold_seconds` dwell, reports once per track) → face recognition per track (cached in `track_identities`, retried for Unknown every 2 s) → draw boxes → record → `last_drawn_frame`.
 3. `_event_worker` drains `event_queue`: saves snapshot via `FileLoader.save_image`, then `NotificationService.intrusion_warning` (per-key cooldown, own queue/thread, Gmail via yagmail + Telegram via HTTP).
 4. Viewers: `GET /video_stream?token=&camera_id=` re-encodes `last_drawn_frame` as MJPEG per viewer.
+
+Metrics: `app/core/metrics.py` declares every Prometheus metric (labels only `camera`/`stage`/`channel`/`status`, never `track_id`); instrument with `with stage_timer("detect"):`. `GET /metrics` is `app/api/metrics_routes.py`. New pipeline stages or counters go there, and into the table in `tools/bench/README.md`.
 
 Cross-thread state on the recorder (`person_detection_enabled`, `face_recognition_enabled`, `*_update_requested`, `recognizer`, `polygons`) is guarded by `state_lock`; route handlers flip flags and the worker applies them on its next frame.
 
