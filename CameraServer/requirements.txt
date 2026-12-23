@@ -47,6 +47,8 @@ shapely==2.1.2
 supabase==2.25.0
 yagmail==0.15.293
 requests==2.34.2
+# Redis Streams / pub-sub between the API and the AI worker (P2-2, app/messaging).
+redis==8.2.1
 # Retry with exponential backoff for notification delivery (app/services/notification_service.py).
 tenacity==9.2.1
 # Optional, SMS via Twilio is not wired up yet (imported lazily only when configured):
