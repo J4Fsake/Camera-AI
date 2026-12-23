@@ -88,8 +88,9 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
 | P2-1 | opus/high | task/P2-1 | #16 | MERGED | wave 6. MediaMTX 1.23.0; ingest 3.23→0.70 Mbit/s. USER STEPS: MEDIAMTX_HOOK_SECRET, MEDIAMTX_INTERNAL_PASSWORD (PR #16) |
 | P2-2 | opus/high | task/P2-2 | — | RUNNING | wave 7; hit 5h limit once, resumed |
+| P2-5 | sonnet/high | task/P2-5 | — | RUNNING | wave 7 |
 | P3-1 | sonnet/high | task/P3-1 | — | RUNNING | wave 6; tries dynamic-batch ONNX for PERF-10; hit 5h limit once, resumed |
-| P3-2 | sonnet/high | task/P3-2 | — | RUNNING | wave 5; public dataset only, aggregates only; hit 5h limit once, resumed |
+| P3-2 | sonnet/high | task/P3-2 | #17 | MERGED | wave 5. FACE_THRESHOLD 0.5→0.37, strategy mean, min face 32px. New BUG-20, BUG-21 |
 | P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2. CI live: later PRs must wait for checks |
 | P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4. Merged before PR CI finished; main CI verified green afterwards |
 
