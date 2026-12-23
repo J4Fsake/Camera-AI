@@ -90,7 +90,8 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
 | P2-1 | opus/high | task/P2-1 | #16 | MERGED | wave 6. MediaMTX 1.23.0; ingest 3.23→0.70 Mbit/s. USER STEPS: MEDIAMTX_HOOK_SECRET, MEDIAMTX_INTERNAL_PASSWORD (PR #16) |
 | P2-2 | opus/high | task/P2-2 | #18 | MERGED | wave 7. Worker + Redis 8.10.2; zone update <230 ms. TEMP dual event path (WORKER_LOCAL_EVENT_DELIVERY) → P2-3 removes. New BUG-22, BUG-23 |
-| P2-3 | opus/high | task/P2-3 | — | RUNNING | wave 8; notification_log migration NOT applied (user step); removes P2-2 dual path |
+| P2-3 | opus/high | task/P2-3 | #21 | MERGED | wave 8. Consumer group + DLQ, 0 lost/0 dup over kills (ADR 0005). USER STEPS: notification_log migration, run event-consumer, drop WORKER_LOCAL_EVENT_DELIVERY. New BUG-26, OPS-11 |
+| P5-1 | sonnet/high | task/P5-1 | — | RUNNING | wave 9 |
 | P2-4 | opus/high | task/P2-4 | — | RUNNING | wave 8; also BUG-22 |
 | P2-5 | sonnet/high | task/P2-5 | #20 | MERGED | wave 7. VITE_API_BASE_URL (ADR 0004). USER STEPS: camera_columns migration, VITE_API_BASE_URL. New BUG-24, BUG-25 |
 | P3-1 | sonnet/high | task/P3-1 | #19 | MERGED | wave 6. Default OpenVINO FP32 + best_dynamic.onnx (43 vs 72 ms/frame); PERF-10 fixed; ADR renumbered 0003 by orchestrator. New OPS-10 |
@@ -101,6 +102,10 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 All MERGED rows: worktree + branches already cleaned up.
 
 ## Cleanup (after each merge, and at the very end)
+
+Pending: directory `.claude/worktrees/agent-aa41790cedd36feff` (P2-5) was locked by a process; git already
+unregistered it — delete the folder at final cleanup.
+
 
 ```bash
 git switch main && git pull --ff-only
