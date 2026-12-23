@@ -71,7 +71,7 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P0-2 | opus/high | task/P0-2 | #2 | MERGED | wave 1; cleaned up. New OPS-6 (no H.264 in Linux OpenCV) |
 | P0-3 | opus/medium | task/P0-3 | — | RUNNING | wave 2 |
 | P0-6 | sonnet/high | task/P0-6 | — | RUNNING | wave 2 |
-| P4-1 | sonnet/medium | task/P4-1 | — | RUNNING | wave 2 |
+| P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2; cleaned up. CI live: later PRs must wait for checks |
 
 ## Cleanup (after each merge, and at the very end)
 
