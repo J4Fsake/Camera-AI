@@ -105,3 +105,67 @@ Cùng nguồn và cùng nội dung: `tools/bench/sim_cameras.py`, video `ronaldo
 - Trên dây còn overhead RTP/RTSP-interleaved (12 + 4 byte mỗi gói ~1.4 KB, ≈ 1 % payload); MediaMTX báo số byte thật ở metric `rtsp_sessions_inbound_bytes` / `paths_inbound_bytes` (Prometheus job `mediamtx`).
 - MediaMTX ghi segment đúng 60.0 s (`recordSegmentDuration: 60s`, cắt ở keyframe; segment đầu/cuối ngắn hơn theo lúc camera bắt đầu/ngừng), `ffprobe` đọc được, `/get` của playback server ghép 30 s qua ranh giới hai segment ra đúng 30.06 s.
 - Encode H.264 chuyển sang phía camera (ffmpeg libx264 ultrafast; trên Raspberry Pi dùng encoder phần cứng, xem `Clients/README.md`). Server không còn decode JPEG từ WS khi AI đọc RTSP (P2-2).
+
+## Face recognition (P3-2)
+
+Công cụ: `python tools/bench/face_eval.py` (seed 0, tái lập được; embedding được cache nên chạy lại chỉ mất ~2 phút, lần đầu 30-40 phút trên CPU vì chạy RetinaFace + ArcFace thật trên 2 × 9164 ảnh). Biểu đồ: `docs/img/face_roc.png`, `docs/img/face_score_hist.png`, `docs/img/face_quality.png` (chỉ đường cong và histogram, không có ảnh mặt).
+
+### Dữ liệu và giao thức
+
+- **Tập chính: LFW** ("Labeled Faces in the Wild", bản *funneled*, Huang et al., UMass Amherst; tải bằng scikit-learn vào thư mục cache **ngoài git**, không commit ảnh nào). LFW công bố cho mục đích nghiên cứu, không kèm giấy phép mã nguồn mở rõ ràng; repo chỉ chứa mã và số liệu tổng hợp, không chứa ảnh. Dùng 9164 ảnh của 1680 người có ≥ 2 ảnh. Cả hai model (RetinaFace + ArcFace mnet của uniface 1.5.3) là model thật của server, chạy CPU.
+- **Mô phỏng tình huống thật**: mỗi trial enroll 30 người ngẫu nhiên × 3 ảnh sạch (như upload), 100 trial. Probe "genuine" = các ảnh còn lại của người đã enroll (tối đa 5/người, 8 969 probe), probe "impostor" = 2 000 ảnh/trial của người **không** enroll (200 000 probe), tức là đúng ca "người lạ bị gọi nhầm tên".
+- Hai biến thể probe: **clean** (ảnh gốc 250×250, mặt ~95 px) và **degraded** (giả camera giám sát: làm mờ Gaussian σ 0-2.5, thu nhỏ ×0.12-0.7 nên mặt còn ~12-70 px, JPEG q25-70; RetinaFace vẫn tìm thấy mặt ở 99.8 % ảnh). Ảnh gallery luôn là ảnh sạch.
+- Quyết định giống `FaceWorker`: lấy người có điểm cao nhất; **FAR** = tỉ lệ probe impostor có điểm cao nhất ≥ t; **FRR** = 1 − tỉ lệ probe genuine mà người điểm cao nhất đúng là người thật *và* ≥ t. Số liệu gộp qua 100 trial (độ lệch chuẩn giữa các trial ghi trong JSON: FAR ±0.8-1.2 điểm % ở mức 1 %, ±0.2-0.3 điểm % ở mức 0.1 %).
+- Kiểm tra thêm trên dữ liệu cục bộ của chủ máy (chỉ ghi số tổng hợp, **không** có tên hay ảnh): 2 người có ≥ 2 ảnh (8 ảnh), leave-one-out: điểm genuine nhỏ nhất 0.57, trung vị 0.62, FRR tại t = 0.37 là 0; điểm cao nhất giữa hai người khác nhau 0.11. Một video mẫu (1 frame/giây, 1 246 frame): tìm thấy mặt ở 1 145 frame, 633 frame khớp gallery tại t = 0.37 (không có nhãn, chỉ để kiểm tra "có chạy và có khớp").
+
+### Chiến lược gallery (max / mean / top-2 mean)
+
+Ngưỡng chọn riêng cho từng chiến lược để FAR ≤ 1 %, rồi so FRR; hàng cuối so TAR ở FAR 0.1 %.
+
+| Chiến lược | clean: t @ FAR ≤ 1 % | clean: FRR | clean: TAR @ FAR 0.1 % | degraded: t @ FAR ≤ 1 % | degraded: FRR | degraded: TAR @ FAR 0.1 % |
+|---|---|---|---|---|---|---|
+| max (cũ) | 0.295 | 0.4 % | 98.0 % | 0.28 | 11.8 % | 79.2 % |
+| **mean** | 0.28 | 0.4 % | **99.5 %** | 0.27 | 10.8 % | **82.5 %** |
+| top-2 mean | 0.265 | 0.4 % | 99.4 % | 0.25 | 10.7 % | 82.7 % |
+
+Ở FAR 1 % ba chiến lược gần như bằng nhau (rank-1 99.8 % clean, 96.5-96.7 % degraded). Ở vùng FAR thấp (0.1 %) `mean` và `top-2` hơn `max` rõ (+1.5 điểm % clean, +3.3 điểm % degraded), vì một ảnh gallery lạ (góc, ánh sáng) làm `max` bắt nhầm người lạ giống ảnh đó. Chọn `mean` (đơn giản hơn top-2, tương đương): `FACE_GALLERY_STRATEGY=mean`. Với người chỉ có 1 ảnh `mean` = `max`.
+
+### Quality filter (probe degraded, chiến lược mean)
+
+TAR/FRR tính **trên các probe được giữ lại**: probe bị loại không phải là phiếu "Unknown" mà là phiếu thiếu, track thử lại (tối đa 10 lần, mỗi 2 s) khi người tới gần hơn. Vì vậy phải đọc kèm tỉ lệ bị loại.
+
+| Bộ lọc | Bị loại | FRR @ FAR ≤ 1 % | FRR @ FAR ≤ 0.1 % |
+|---|---|---|---|
+| không lọc | 0 % | 10.8 % | 17.5 % |
+| mặt ≥ 16 px (mặc định cũ) | 8 % | 5.6 % | 11.3 % |
+| **mặt ≥ 32 px (mới)** | 36 % | **0.9 %** | **2.5 %** |
+| + yaw ≤ 0.5 | 36 % | 0.9 % | 2.5 % |
+| + độ nét ≥ 100 + yaw ≤ 0.5 | 50 % | 0.8 % | 2.2 % |
+
+- **Kích thước mặt** là tín hiệu duy nhất đáng giá: TAR @ FAR 0.1 % tăng 82 % → 97.5 % khi lọc 32 px, bão hòa ở 40-48 px (98 %) nhưng khi đó bỏ 50-65 % probe. Chọn **`FACE_MIN_FACE_PX=32`**. Camera nhìn xa (mặt thường < 32 px) cần hạ xuống 24 (loại 22 %, TAR 95 %) hoặc chấp nhận kết quả Unknown.
+- **Độ nét (phương sai Laplacian)** không giúp: lọc ≥ 100 loại 16 % probe nhưng TAR không tăng (89.2 % → 87.9 %), lọc mạnh hơn còn làm tệ đi. Lý do: ảnh nhỏ bị nén JPEG có các khối 8×8 làm phương sai Laplacian cao giả, nên số đo này không phân biệt được mờ với nén. Tín hiệu có sẵn (`FACE_MIN_SHARPNESS`, mặc định **tắt**).
+- **Góc mặt (yaw từ landmark)**: LFW gần như toàn mặt thẳng (phân vị 95 % của `|mũi − giữa hai mắt| / khoảng cách mắt` chỉ ~0.3), nên lọc không đổi TAR. Có sẵn `FACE_MAX_YAW` (mặc định **tắt**; ~0.5 ≈ nghiêng 45°). Tập đánh giá hiện tại không đủ mặt nghiêng để chứng minh lợi ích, cần đo lại với video thật có nhãn.
+
+### Threshold mặc định
+
+| Điểm làm việc (mean, mặt ≥ 32 px) | t | clean FAR / FRR | degraded + lọc FAR / FRR | degraded không lọc FAR / FRR |
+|---|---|---|---|---|
+| FAR ≤ 1 % | 0.28 | 0.95 % / 0.4 % | 0.79 % / 0.9 % | 0.60 % / 11.6 % |
+| **FAR ≤ 0.1 %** | **0.37** | 0.09 % / 0.5 % | 0.06 % / 3.3 % | 0.04 % / 20.7 % |
+| ngưỡng cũ 0.5 | 0.50 | 0.01 % / 2.9 % | (track-FRR 12.8 % sau voting) | 0 % / 42.4 % |
+
+Quyết định: **`FACE_THRESHOLD=0.37`** (cho FAR ≤ 0.1 %/frame, thỏa luôn mục tiêu ≤ 1 %), thay vì 0.28 (đúng 1 %). Lý do: gọi nhầm người lạ thành người quen là lỗi đắt nhất của hệ thống cảnh báo xâm nhập, ảnh giả CCTV vẫn chưa bao phủ hết khác biệt miền (ánh sáng, chuyển động), và FAR tăng theo số người trong gallery (BUG-21; đo ở 30 người). Ngưỡng cũ 0.5 quá chặt: bỏ sót 3 % mặt sạch và 42 % mặt kiểu CCTV mà gần như không giảm thêm FAR.
+
+Sau voting 2-trên-3 (`IdentityPolicy`, 3 ảnh khác nhau của một người = một track): tại t = 0.37 track-FAR 0 / 3 144 track người lạ (clean) và 0 / 2 261 (degraded + lọc 32 px), track-FRR 0.06 % và 0.4 %. Tại t = 0.28 track-FAR vẫn 0.25-0.4 %, tức voting chỉ giảm FAR ~3×, nên không nên dựa vào voting để hạ ngưỡng. Voting không cần sửa: không có dữ liệu cho thấy đổi 2/3 sẽ tốt hơn.
+
+### Giới hạn
+
+- LFW là ảnh báo chí, phần lớn mặt thẳng, ánh sáng tốt; "degraded" là mô phỏng (mờ + thu nhỏ + JPEG), chưa có chuyển động, ngược sáng, hồng ngoại, mặt bị che. FAR/FRR thật trên camera của bạn sẽ khác; nên đo lại bằng ảnh thật có nhãn nếu có thể.
+- Ba ảnh enroll sạch cho mỗi người; ảnh enroll xấu (BUG-20) sẽ tệ hơn nhiều.
+- Voting mô phỏng bằng các ảnh *độc lập* của cùng một người, trong khi các frame liền nhau của một track tương quan mạnh: lợi ích thật của voting nhỏ hơn số trên, và FAR một track có thể cao hơn nếu một khuôn mặt lạ giống người quen ở mọi frame.
+- Chỉ đo gallery 30 người; FAR/ngưỡng phụ thuộc quy mô gallery (BUG-21). Dữ liệu cục bộ chỉ có 2 người / 8 ảnh nên chỉ để kiểm tra "chạy được".
+- CPU, một cấu hình model (uniface RetinaFace mnet-v2 + ArcFace mnet); đổi model phải đo lại bằng `face_eval.py`.
+
+### Quyền riêng tư
+
+Ảnh và embedding khuôn mặt là dữ liệu sinh trắc, nhạy cảm. Repo này công khai: không commit ảnh mặt, tên người hay embedding (`storage/` bị git ignore); công cụ đánh giá chỉ tải dữ liệu công khai vào thư mục cache ngoài repo và chỉ in số tổng hợp cho dữ liệu cục bộ. Người dùng có quyền yêu cầu xoá: cần xoá cả ảnh trong `known_faces/<camera>/<người>/` lẫn `.npy` trong `known_face_embeddings/` và gallery đang chạy trong bộ nhớ. Hiện endpoint xoá ảnh để lại `.npy` cũ nên khuôn mặt đã xoá vẫn được nhận diện (**BUG-13**, chưa sửa); phải sửa BUG-13 trước khi cam kết "xoá theo yêu cầu". Cần thêm chính sách lưu trữ và sự đồng ý của người được enroll trước khi dùng thật.
