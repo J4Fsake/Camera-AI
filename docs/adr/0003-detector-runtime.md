@@ -1,4 +1,4 @@
-# ADR 0002 — Runtime của detector: OpenVINO FP32 mặc định, INT8 là tuỳ chọn
+# ADR 0003 — Runtime của detector: OpenVINO FP32 mặc định, INT8 là tuỳ chọn
 
 - **Trạng thái:** Chấp nhận (P3-1, 2026-12-23)
 - **Bối cảnh:** Detector người (YOLO11n, `best.onnx`, 640x640) chạy qua `ultralytics.YOLO` trên ONNX Runtime CPU: ~72 ms/frame trên máy dev (Ryzen 5 5500U, không GPU), và ORT dùng gần hết mọi nhân (CPU ~800 % ở S3). Model xuất batch cố định 1 và repo không có file `.pt` (PERF-10). Số đo đầy đủ ở `docs/BENCHMARKS.md`, mục "Detector runtime" (`tools/bench/model_bench.py`, 3 vòng xen kẽ, median).

@@ -65,6 +65,8 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 - No system Python 3.11: shared venv at `C:/Users/n21dc/.venvs/camera-ai` (created by P0-2 with
   `uv venv --python 3.11`). Activate: `source /c/Users/n21dc/.venvs/camera-ai/Scripts/activate`.
 - Docker 29 and Node 22 are installed.
+- ADR numbers: before creating docs/adr/NNNN-*.md, check origin/main for the next free number (two
+  parallel tasks both took 0002 once).
 - The GitHub repo is PUBLIC: never put secrets, security findings about live credentials, real hostnames
   or personal data into commits, PR text or this file. Report such findings only in the agent's final reply.
 - Worktrees have no `CameraServer/.env` and no `storage/` data (both git-ignored). Never copy or print
@@ -88,9 +90,10 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
 | P2-1 | opus/high | task/P2-1 | #16 | MERGED | wave 6. MediaMTX 1.23.0; ingest 3.23→0.70 Mbit/s. USER STEPS: MEDIAMTX_HOOK_SECRET, MEDIAMTX_INTERNAL_PASSWORD (PR #16) |
 | P2-2 | opus/high | task/P2-2 | #18 | MERGED | wave 7. Worker + Redis 8.10.2; zone update <230 ms. TEMP dual event path (WORKER_LOCAL_EVENT_DELIVERY) → P2-3 removes. New BUG-22, BUG-23 |
+| P2-3 | opus/high | task/P2-3 | — | RUNNING | wave 8; notification_log migration NOT applied (user step); removes P2-2 dual path |
 | P2-4 | opus/high | task/P2-4 | — | RUNNING | wave 8; also BUG-22 |
 | P2-5 | sonnet/high | task/P2-5 | — | RUNNING | wave 7 |
-| P3-1 | sonnet/high | task/P3-1 | — | RUNNING | wave 6; tries dynamic-batch ONNX for PERF-10; hit 5h limit once, resumed |
+| P3-1 | sonnet/high | task/P3-1 | #19 | MERGED | wave 6. Default OpenVINO FP32 + best_dynamic.onnx (43 vs 72 ms/frame); PERF-10 fixed; ADR renumbered 0003 by orchestrator. New OPS-10 |
 | P3-2 | sonnet/high | task/P3-2 | #17 | MERGED | wave 5. FACE_THRESHOLD 0.5→0.37, strategy mean, min face 32px. New BUG-20, BUG-21 |
 | P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2. CI live: later PRs must wait for checks |
 | P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4. Merged before PR CI finished; main CI verified green afterwards |

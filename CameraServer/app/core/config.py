@@ -109,7 +109,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("YOLO_MODEL_PATH"),
     )
 
-    # Detector backend of the shared InferenceEngine (P3-1, see docs/adr/0002-detector-runtime.md):
+    # Detector backend of the shared InferenceEngine (P3-1, see docs/adr/0003-detector-runtime.md):
     # ultralytics-onnx | onnxruntime | openvino | tflite. YOLO_MODEL_PATH must match the runtime
     # (ONNX file, OpenVINO IR .xml or .tflite).
     detector_backend: Literal["ultralytics-onnx", "onnxruntime", "openvino", "tflite"] = Field(
