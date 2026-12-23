@@ -8,6 +8,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import AuthUnavailable
+from app.core.config import settings
 from app.core.logging import camera_id_var
 from app.core.metrics import FRAMES_RECEIVED
 from app.services.camera_service import CameraNotFound, ManagerClosed
@@ -20,6 +21,7 @@ router = APIRouter(tags=["Websocket"])
 # handshake rejection on the wire; the in-process TestClient reports the code itself.
 WS_CLOSE_UNAUTHORIZED = 4401
 WS_CLOSE_UNAVAILABLE = 4503
+WS_CLOSE_MEDIA_SERVER = 4410   # PIPELINE_MODE=media_server: cameras publish RTSP/WHIP to MediaMTX instead
 # After accept():
 WS_CLOSE_NOT_FOUND = 4404      # camera row disappeared between the token check and recorder creation
 WS_CLOSE_REPLACED = 4409       # a newer connection for the same camera took over (one ingest per camera)
@@ -60,6 +62,13 @@ async def ws_camera_endpoint(websocket: WebSocket, camera_id: str):
     app = websocket.app
     camera_manager = app.state.camera_manager
     access = app.state.camera_access
+
+    # media_server mode (P2-2): the AI runs in the worker on MediaMTX's stream; no JPEG ingest here.
+    if settings.pipeline_mode == "media_server":
+        logger.warning("Camera %r: websocket ingest refused (PIPELINE_MODE=media_server, publish to MediaMTX)",
+                       camera_id)
+        await websocket.close(code=WS_CLOSE_MEDIA_SERVER)
+        return
 
     # Authenticate BEFORE accept(): a bad token never gets a recorder (no model loading, no threads).
     try:

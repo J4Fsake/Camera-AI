@@ -272,6 +272,43 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("MEDIAMTX_METRICS_ANONYMOUS"),
     )
 
+    # ---- AI worker + Redis (P2-2) ----
+    # redis://host:6379/0. API: publishes control messages (zones/embeddings/features) when set.
+    # Worker: required (detections / events streams, control channel).
+    redis_url: Optional[str] = Field(default=None, validation_alias=AliasChoices("REDIS_URL"))
+    # Approximate length cap of each detections:<camera_id> stream (XADD MAXLEN ~).
+    detections_stream_maxlen: int = Field(
+        default=500, ge=10, le=1_000_000, validation_alias=AliasChoices("DETECTIONS_STREAM_MAXLEN"),
+    )
+    # Approximate length cap of the events stream (P2-3's consumer group reads it).
+    events_stream_maxlen: int = Field(
+        default=10_000, ge=100, le=10_000_000, validation_alias=AliasChoices("EVENTS_STREAM_MAXLEN"),
+    )
+    # MediaMTX control API (discovery, /v3/paths/list) and RTSP base URL, as seen from the worker.
+    mediamtx_api_url: str = Field(default="http://127.0.0.1:9997", validation_alias=AliasChoices("MEDIAMTX_API_URL"))
+    mediamtx_rtsp_url: str = Field(default="rtsp://127.0.0.1:8554", validation_alias=AliasChoices("MEDIAMTX_RTSP_URL"))
+    # How often the worker asks MediaMTX which cameras are online.
+    worker_discovery_interval_seconds: float = Field(
+        default=2.0, gt=0, le=300, validation_alias=AliasChoices("WORKER_DISCOVERY_INTERVAL_SECONDS"),
+    )
+    # Detection on every N-th frame the worker takes. The RTSP reader keeps only the newest frame, so
+    # 1 (default) adapts to the detector's speed instead of reusing stale boxes.
+    worker_frame_skip: int = Field(default=1, ge=1, le=30, validation_alias=AliasChoices("WORKER_FRAME_SKIP"))
+    # /metrics + /healthz of the worker.
+    worker_metrics_host: str = Field(default="0.0.0.0", validation_alias=AliasChoices("WORKER_METRICS_HOST"))
+    worker_metrics_port: int = Field(default=9100, ge=0, le=65535, validation_alias=AliasChoices("WORKER_METRICS_PORT"))
+    # TEMPORARY until P2-3 (event consumer): the worker also writes the events row and sends the
+    # notifications in-process after XADD events. Turn off once the consumer runs.
+    worker_local_event_delivery: bool = Field(
+        default=True, validation_alias=AliasChoices("WORKER_LOCAL_EVENT_DELIVERY"),
+    )
+    # RTSP reader: open / read timeouts and the reconnect backoff cap (seconds).
+    rtsp_open_timeout_seconds: float = Field(default=10.0, gt=0, le=120, validation_alias=AliasChoices("RTSP_OPEN_TIMEOUT_SECONDS"))
+    rtsp_read_timeout_seconds: float = Field(default=5.0, gt=0, le=120, validation_alias=AliasChoices("RTSP_READ_TIMEOUT_SECONDS"))
+    rtsp_reconnect_max_seconds: float = Field(
+        default=10.0, gt=0, le=300, validation_alias=AliasChoices("RTSP_RECONNECT_MAX_SECONDS"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,
@@ -355,6 +392,7 @@ class Settings(BaseSettings):
         "metrics_token",
         "mediamtx_hook_secret",
         "mediamtx_internal_password",
+        "redis_url",
     )
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:
