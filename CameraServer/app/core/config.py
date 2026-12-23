@@ -105,7 +105,7 @@ class Settings(BaseSettings):
 
     # ---- Models ----
     yolo_model_path: Path = Field(
-        default=Path("app/models/Yolo/best.onnx"),
+        default=Path("app/models/Yolo/best_dynamic.onnx"),
         validation_alias=AliasChoices("YOLO_MODEL_PATH"),
     )
 
@@ -113,7 +113,7 @@ class Settings(BaseSettings):
     # ultralytics-onnx | onnxruntime | openvino | tflite. YOLO_MODEL_PATH must match the runtime
     # (ONNX file, OpenVINO IR .xml or .tflite).
     detector_backend: Literal["ultralytics-onnx", "onnxruntime", "openvino", "tflite"] = Field(
-        default="ultralytics-onnx",
+        default="openvino",
         validation_alias=AliasChoices("DETECTOR_BACKEND"),
     )
     # Intra-op threads of the detector runtime (0 = the runtime's default: all cores). Only the

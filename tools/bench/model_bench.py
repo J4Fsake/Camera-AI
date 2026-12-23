@@ -243,12 +243,7 @@ def main() -> None:
                 batched += det.detect_batch(frames[i:i + bmax])
             n = len(batched)
             c.result["batch_consistent"] = sum(same_boxes(batched[i], dets_by_key[c.key][i]) for i in range(n)) / n
-        size = None
-        try:
-            size = det.input_size
-        except AttributeError:
-            pass
-        c.result["input_size"] = size
+        c.result["input_size"] = getattr(det, "input_size", 640)  # Yolo_Detect: fixed 640 export
         del det
         gc.collect()
         print(f"[{c.key}] accuracy pass done ({sum(len(d) for d in dets_by_key[c.key])} detections)", flush=True)

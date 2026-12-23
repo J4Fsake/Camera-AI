@@ -22,7 +22,7 @@ services:
       SAVED_IMAGES_PATH: /app/storage/saved_images
       KNOWN_FACES_PATH: /app/storage/known_faces
       KNOWN_FACE_EMBEDDINGS_PATH: /app/storage/known_face_embeddings
-      YOLO_MODEL_PATH: /app/app/models/Yolo/best.onnx
+      YOLO_MODEL_PATH: /app/app/models/Yolo/best_dynamic.onnx
       LOG_FORMAT: json
       # Must equal the secret in mediamtx's MTX_AUTHHTTPADDRESS (empty = hook answers private IPs only).
       MEDIAMTX_HOOK_SECRET: ${MEDIAMTX_HOOK_SECRET:-}
