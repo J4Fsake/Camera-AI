@@ -5,7 +5,7 @@ P0-4) and opens GET /video_stream?camera_id=&token= with httpx. The JWT is --acc
 Supabase access token, env SUPABASE_ACCESS_TOKEN) or, for the offline server, minted locally from
 --jwt-secret. The stream is parsed frame by frame:
   * raw fps    = every multipart part received
-  * unique fps = parts whose JPEG bytes differ from the previous one (the current server re-sends
+  * unique fps = parts whose JPEG bytes differ from the previous one (before P1-1 the server re-sent
                  the same last_drawn_frame in a busy loop, so raw fps >> unique fps; see PERF-1)
   * latency    = now - burned-in send timestamp (sim_cameras.py), sampled on the first
                  --latency-viewers viewers at most --latency-hz times per second each, to keep the
@@ -37,7 +37,40 @@ from bench_common import (
     read_stamp,
 )
 
-BOUNDARY = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+BOUNDARY = b"--frame\r\n"
+HEADER_END = b"\r\n\r\n"
+
+
+def next_part(buf: bytearray):
+    """Cut one JPEG out of ``buf`` (or return None). Uses Content-Length when the server sends it
+    (P1-1+), otherwise waits for the next boundary (older servers: adds one frame interval of delay)."""
+    a = buf.find(BOUNDARY)
+    if a < 0:
+        del buf[:-len(BOUNDARY)]
+        return None
+    if a:
+        del buf[:a]
+    h = buf.find(HEADER_END)
+    if h < 0:
+        return None
+    headers = bytes(buf[len(BOUNDARY):h]).lower()
+    body = h + len(HEADER_END)
+    length = None
+    for line in headers.split(b"\r\n"):
+        if line.startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    if length is not None:
+        if len(buf) < body + length:
+            return None
+        jpeg = bytes(buf[body:body + length])
+        del buf[:body + length]
+        return jpeg
+    b = buf.find(b"\r\n--frame", body)
+    if b < 0:
+        return None
+    jpeg = bytes(buf[body:b])
+    del buf[:b + 2]
+    return jpeg
 
 
 async def stream_token(args, access_token) -> str:
@@ -68,17 +101,9 @@ async def viewer(idx, args, token, deadline, start_evt, stats):
                     st["bytes"] += len(chunk)
                     buf += chunk
                     while True:
-                        a = buf.find(BOUNDARY)
-                        if a < 0:
-                            del buf[:-len(BOUNDARY)]
+                        jpeg = next_part(buf)
+                        if jpeg is None:
                             break
-                        b = buf.find(b"\r\n--frame", a + len(BOUNDARY))
-                        if b < 0:
-                            if a:
-                                del buf[:a]
-                            break
-                        jpeg = bytes(buf[a + len(BOUNDARY):b])
-                        del buf[:b + 2]
                         st["parts"] += 1
                         crc = zlib.crc32(jpeg)
                         fresh = crc != last_crc
@@ -106,7 +131,18 @@ async def main_async(args):
     stats = {}
     t0 = time.monotonic()
     deadline = t0 + args.duration if args.duration > 0 else float("inf")
-    await asyncio.gather(*[viewer(i, args, tokens[i], deadline, None, stats) for i in range(args.m)])
+
+    async def bounded(i):
+        # The deadline is also enforced when no bytes arrive: since P1-1 the server sends nothing while the
+        # camera is idle (it used to re-send the last frame forever), so a blocked read must not hang us.
+        if deadline == float("inf"):
+            return await viewer(i, args, tokens[i], deadline, None, stats)
+        try:
+            await asyncio.wait_for(viewer(i, args, tokens[i], deadline, None, stats), deadline - time.monotonic() + 0.5)
+        except asyncio.TimeoutError:
+            pass
+
+    await asyncio.gather(*[bounded(i) for i in range(args.m)])
     elapsed = time.monotonic() - t0
     lat = [x for s in stats.values() for x in s["lat_ms"]]
     out = {

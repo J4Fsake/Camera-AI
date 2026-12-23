@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app.core import tokens
+from app.services.frame_hub import FrameHub
 from app.core.auth import (
     AuthError,
     AuthUnavailable,
@@ -309,8 +310,11 @@ class FakeRecorder:
     def push_frame(self, frame):
         self.frames.append(frame)
 
-    def generate_frames(self):
-        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\nx\r\n"
+    @property
+    def hub(self):
+        hub = FrameHub(self.camera_id)
+        hub.close()  # no frames: /video_stream answers 200 with an empty body
+        return hub
 
     def set_face_recognition(self, enabled):
         self.flags["face"] = enabled

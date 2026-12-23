@@ -1,14 +1,16 @@
-from fastapi import APIRouter, Depends, Request, HTTPException
+from fastapi import APIRouter, Depends, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
 import asyncio
 import logging
 import threading
+from contextlib import aclosing
 from typing import Optional
 from pydantic import BaseModel
 
 from app.core.auth import AuthUser, current_user
-from app.core.metrics import MJPEG_BYTES_SENT, MJPEG_FRAMES_SENT, MJPEG_VIEWERS
+from app.core.metrics import MJPEG_BYTES_SENT, MJPEG_FRAMES_SENT
 from app.core.tokens import TokenError, WrongCameraError, verify_viewer_token
+from app.services.frame_hub import MEDIA_TYPE
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,9 @@ class ViewerRegistry:
 
 
 @router.get("/video_stream")
-async def video_feed(request: Request, camera_id: str, token: Optional[str] = None):
+async def video_feed(request: Request, camera_id: str, token: Optional[str] = None,
+                     max_fps: Optional[float] = Query(None, gt=0, le=60,
+                                                      description="optional per-viewer frame rate cap")):
     """MJPEG for ``<img src>``: auth is the short-lived stream token from
     ``POST /cameras/{id}/stream-token`` (signature, expiry and camera are checked here)."""
     app = request.app
@@ -65,39 +69,42 @@ async def video_feed(request: Request, camera_id: str, token: Optional[str] = No
 
     registry: ViewerRegistry = app.state.viewer_registry
     camera_manager = app.state.camera_manager
-
     token_id = viewer.token_id
-    stop_event = registry.add(token_id)
-    logger.info("Viewer connected: camera=%s user=%s viewers=%d", camera_id, viewer.user_id, registry.count())
 
     # ensure recorder exists
     recorder = camera_manager.get_or_create(viewer.camera_id)
+    hub = recorder.hub
+    if hub.is_full():
+        raise HTTPException(status_code=503, detail="Too many viewers for this camera")
 
     async def generate():
-        MJPEG_VIEWERS.labels(camera_id).inc()
+        # Async all the way: waits for the worker to publish a new frame (no polling, no blocking
+        # call on the event loop). The hub hands out the newest frame only, so slow viewers skip frames.
+        # Registered here (not before) so nothing leaks if the client drops before the body starts.
+        stop_event = registry.add(token_id)
+        logger.info("Viewer connected: camera=%s user=%s viewers=%d", camera_id, viewer.user_id, registry.count())
         try:
-            gen = recorder.generate_frames()
-            # gen is a synchronous generator yielding bytes; iterate it in async function
-            for frame in gen:
-                # check stop_event set (manual close)
-                if stop_event.is_set():
-                    logger.info("Stream stopped: camera=%s token_id=%s", camera_id, token_id)
-                    break
+            async with aclosing(hub.frames(max_fps=max_fps)) as frames:
+                async for frame in frames:
+                    # check stop_event set (manual close)
+                    if stop_event.is_set():
+                        logger.info("Stream stopped: camera=%s token_id=%s", camera_id, token_id)
+                        break
+                    if frame is None:
+                        # no new frame for a while: check client disconnect
+                        if await request.is_disconnected():
+                            logger.info("Viewer disconnected: camera=%s token_id=%s", camera_id, token_id)
+                            break
+                        continue
 
-                # check client disconnect
-                if await request.is_disconnected():
-                    logger.info("Viewer disconnected: camera=%s token_id=%s", camera_id, token_id)
-                    break
-
-                MJPEG_FRAMES_SENT.labels(camera_id).inc()
-                MJPEG_BYTES_SENT.labels(camera_id).inc(len(frame))
-                yield frame
+                    MJPEG_FRAMES_SENT.labels(camera_id).inc()
+                    MJPEG_BYTES_SENT.labels(camera_id).inc(len(frame.part))
+                    yield frame.part
 
         finally:
-            MJPEG_VIEWERS.labels(camera_id).dec()
             registry.remove(token_id, stop_event)
 
-    return StreamingResponse(generate(), media_type="multipart/x-mixed-replace; boundary=frame")
+    return StreamingResponse(generate(), media_type=MEDIA_TYPE)
 
 
 class TokenRequest(BaseModel):

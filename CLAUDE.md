@@ -97,9 +97,9 @@ Dev machine is Windows. Server paths are cross-platform since P0-2 (`pathlib` + 
 
 Frame flow:
 1. `/ws_camera/{camera_id}` (`api/ws_routes.py`) receives binary JPEG, decodes on the event loop, `push_frame` into `in_queue(maxsize=2)` (drop-oldest). Text message `{"type":"hello"}` sets `camera_info`.
-2. `_worker_loop`: if person detection is off → draw FPS, record, publish. Otherwise on every `frame_skip`-th frame (`FRAME_SKIP` setting, default 2) YOLO (class `person` only) → ByteTrack (`ai/trackers/bytetrack_tracker.py`, stepped only on detection frames, even with 0 detections; skipped frames redraw the last `Track`s) → zones → `IntrusionManager` (detection frames only; point-in-polygon with `hold_seconds` dwell, reports once per track) → face recognition per track (attempted on detection frames only, cached in `track_identities`, retried for Unknown every 2 s) → draw boxes → record → `last_drawn_frame`.
+2. `_worker_loop`: if person detection is off → draw FPS, record, publish. Otherwise on every `frame_skip`-th frame (`FRAME_SKIP` setting, default 2) YOLO (class `person` only) → ByteTrack (`ai/trackers/bytetrack_tracker.py`, stepped only on detection frames, even with 0 detections; skipped frames redraw the last `Track`s) → zones → `IntrusionManager` (detection frames only; point-in-polygon with `hold_seconds` dwell, reports once per track) → face recognition per track (attempted on detection frames only, cached in `track_identities`, retried for Unknown every 2 s) → draw boxes → record → `_publish(frame)` (sets `last_drawn_frame`, then `hub.publish_bgr`).
 3. `_event_worker` drains `event_queue`: saves snapshot via `FileLoader.save_image`, then `NotificationService.intrusion_warning` (per-key cooldown, own queue/thread, Gmail via yagmail + Telegram via HTTP).
-4. Viewers: `GET /video_stream?token=&camera_id=` re-encodes `last_drawn_frame` as MJPEG per viewer.
+4. Viewers: `GET /video_stream?token=&camera_id=[&max_fps=]` reads from the recorder's `FrameHub` (`services/frame_hub.py`). The worker thread JPEG-encodes each frame **once** (quality `MJPEG_QUALITY`) and only while `hub.viewer_count > 0`; `publish` wakes every viewer's `asyncio.Event` via `loop.call_soon_threadsafe`. Each viewer is an async generator that waits for `seq > last_seq` (1 s timeout → disconnect / `/close_stream` check) and always takes the newest frame, so slow viewers skip frames and nothing is queued per viewer. Max `MJPEG_MAX_VIEWERS` per camera (503 beyond). Parts carry `Content-Length`. Never put blocking calls (`time.sleep`, `imencode`) in the async route.
 
 Metrics: `app/core/metrics.py` declares every Prometheus metric (labels only `camera`/`stage`/`channel`/`status`, never `track_id`); instrument with `with stage_timer("detect"):`. `GET /metrics` is `app/api/metrics_routes.py`. New pipeline stages or counters go there, and into the table in `tools/bench/README.md`.
 
@@ -129,7 +129,7 @@ Disk layout under the paths configured in `.env` (`CameraServer/storage/` in dev
 
 ## Known problems
 
-MJPEG streaming busy-loops on the event loop; recordings get the wrong playback speed and the last segment is corrupted on disconnect; Profile calls a nonexistent `/update_noti_accounts`. Full list with file:line references is in `docs/REVIEW.md` — check it before "fixing" something that a later plan task already redesigns.
+Recordings get the wrong playback speed and the last segment is corrupted on disconnect; Profile calls a nonexistent `/update_noti_accounts`. Full list with file:line references is in `docs/REVIEW.md` — check it before "fixing" something that a later plan task already redesigns.
 
 ## CI
 

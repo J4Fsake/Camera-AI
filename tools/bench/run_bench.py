@@ -28,6 +28,7 @@ from bench_common import (
     histogram_quantiles,
     metric_sum,
     parse_metrics,
+    percentile,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -159,7 +160,7 @@ def main():
             [py, str(HERE / "sim_cameras.py"), "--camera-ids", ",".join(cam_ids), "--token", args.device_token,
              "--video", args.video,
              "--start-sec", str(args.start_sec), "--fps", str(args.fps), "--size", args.size,
-             "--server", ws_base, "--duration", str(args.warmup + args.duration + 2),
+             "--server", ws_base, "--duration", str(args.warmup + args.duration + 20),
              "--stats", str(cams_stats)], cwd=HERE)
         procs.append(cams)
 
@@ -189,12 +190,19 @@ def main():
         sampled = process_tree(pid) if pid else []
         for q in sampled:
             q.cpu_percent(None)
-        cpu_samples, rss_samples = [], []
+        cpu_samples, rss_samples, api_ms = [], [], []
         while time.monotonic() - t0 < args.duration - 3:
             time.sleep(1)
             if sampled:
                 cpu_samples.append(sum(q.cpu_percent(None) for q in sampled))
                 rss_samples.append(sum(q.memory_info().rss for q in sampled) / 2**20)
+            # event-loop responsiveness while streaming: a plain API request (served by the same loop)
+            t_api = time.perf_counter()
+            try:
+                client.get(f"{base}/openapi.json").raise_for_status()
+                api_ms.append((time.perf_counter() - t_api) * 1000)
+            except httpx.HTTPError:
+                api_ms.append(float("inf"))
         after = scrape(client, base, args.metrics_token)
         window = time.monotonic() - t0
 
@@ -216,7 +224,7 @@ def main():
                       - metric_sum(before, "camera_frames_dropped_total", camera=c) for c in cam_ids)
         fps_cam = sum(processed) / len(cam_ids) / window
         n_det, (det50, det95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "detect")
-        _, (enc50, enc95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "encode_mjpeg")
+        n_enc, (enc50, enc95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "encode_mjpeg")
         _, (trk50, trk95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "track")
         _, (fac50, fac95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "face")
         _, (rec50, rec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "record")
@@ -236,7 +244,8 @@ def main():
         inference = (f"{fmt(ms(det50))} / {fmt(ms(det95))}" if n_det else "-")
         notes = [f"{args.duration:.0f} s, {n_cam} cam, {viewers_per_cam * n_cam} viewer, AI {'on' if ai else 'off'}"]
         notes.append(f"decode p50 {fmt(ms(dec50), 2)} ms")
-        notes.append(f"encode_mjpeg p50/p95 {fmt(ms(enc50))}/{fmt(ms(enc95))} ms")
+        notes.append(f"encode_mjpeg p50/p95 {fmt(ms(enc50))}/{fmt(ms(enc95))} ms, "
+                     f"{n_enc:.0f} encodes / {sum(processed):.0f} frames processed")
         if n_det:
             notes.append(f"track p50/p95 {fmt(ms(trk50))}/{fmt(ms(trk95))} ms")
         if fac50 is not None:
@@ -248,6 +257,8 @@ def main():
         notes.append(f"dropped {dropped:.0f}/{received:.0f} frames")
         if notif:
             notes.append(f"{notif:.0f} notifications")
+        if api_ms:
+            notes.append(f"GET /openapi.json p50/max {percentile(api_ms, 0.5):.0f}/{max(api_ms):.0f} ms")
 
         latency = (f"{fmt(sum(lat50)/len(lat50), 0)} / {fmt(sum(lat95)/len(lat95), 0)} ms" if lat50 else "-")
         row = (f"| {date.today().isoformat()} | {git_rev()} | {args.scenario} | {fps_cam:.1f} | {inference} | "
