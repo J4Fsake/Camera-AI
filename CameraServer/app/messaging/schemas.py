@@ -18,6 +18,13 @@ Streams (Redis stream entries are flat ``field -> string`` maps):
     snapshot_path=<relative to SAVED_IMAGES_PATH, '' if not saved>
     payload=<JSON: IntrusionEvent.to_row() + detected_at + bbox>
 
+    Read by the ``notifier`` consumer group (P2-3, ``python -m app.event_consumer``).
+
+``events:dlq`` — dead letters of that group (``EVENTS_DLQ_MAXLEN``): the original fields plus
+``dlq_reason`` (max_deliveries | invalid), ``dlq_source_id`` (entry id in ``events``),
+``dlq_deliveries``, ``dlq_consumer``, ``dlq_ts``, ``dlq_error``, ``dlq_notify_status`` (JSON, per
+channel). ``python -m app.event_consumer --replay-dlq`` puts the original fields back on ``events``.
+
 Pub/sub channel ``control`` (API → worker, fire-and-forget; a worker that (re)subscribes reloads its
 state, so a missed message is repaired then)::
 
@@ -37,6 +44,9 @@ SCHEMA_VERSION = 1
 
 DETECTIONS_STREAM_PREFIX = "detections:"
 EVENTS_STREAM = "events"
+EVENTS_DLQ_STREAM = "events:dlq"
+EVENTS_GROUP = "notifier"
+DLQ_PREFIX = "dlq_"
 CONTROL_CHANNEL = "control"
 
 ZONES_UPDATED = "zones_updated"
@@ -162,6 +172,27 @@ def decode_event(raw: dict):
         )
     except (KeyError, ValueError, TypeError) as e:
         raise MessageError(f"bad events entry: {e}") from e
+
+
+def encode_dlq(fields: dict, *, reason: str, source_id: str, deliveries: int, consumer: str,
+               error: Optional[str] = None, notify_status: Optional[dict] = None) -> dict:
+    """``events`` entry (raw fields) → ``events:dlq`` entry fields."""
+    out = {k: v for k, v in _fields(fields or {}).items() if not k.startswith(DLQ_PREFIX)}
+    out.update({
+        "dlq_reason": reason,
+        "dlq_source_id": _text(source_id),
+        "dlq_deliveries": str(int(deliveries)),
+        "dlq_consumer": consumer,
+        "dlq_ts": f"{time.time():.3f}",
+        "dlq_error": (error or "")[:500],
+        "dlq_notify_status": json.dumps(notify_status or {}, separators=(",", ":"), ensure_ascii=False, default=str),
+    })
+    return out
+
+
+def dlq_original(fields: dict) -> dict:
+    """``events:dlq`` entry → the original ``events`` fields (for a replay)."""
+    return {k: v for k, v in _fields(fields).items() if not k.startswith(DLQ_PREFIX)}
 
 
 # ------------------------------------------------------------------------------------- control

@@ -8,10 +8,13 @@ Flow (P1-7)::
                                           sink thread: snapshot (raw frame) → events row
                                           → NotificationService (retries) → notify_status
 
-``EventSink`` is the seam for P2-3: a Redis Streams producer only has to implement ``emit`` (plus
-the lifecycle methods); dedupe stays on the producer side in ``publish_event``. The AI worker (P2-2)
-uses ``app.messaging.redis_bus.StreamEventSink`` (snapshot → ``XADD events``) which, until P2-3, still
-forwards every event to a ``LocalEventSink`` for the DB row + notifications.
+Two implementations of ``EventSink``; dedupe stays on the producer side in ``publish_event``:
+
+* ``LocalEventSink`` (below) — ``PIPELINE_MODE=legacy_ws``: the API's recorders store and notify
+  in-process, as in P1-7 (no Redis needed).
+* ``app.messaging.redis_bus.StreamEventSink`` — the AI worker (``media_server``): snapshot →
+  ``XADD events`` only; the event consumer (``python -m app.event_consumer``, P2-3) stores the row and
+  notifies, at-least-once with ``notification_log`` for idempotency.
 """
 
 import abc
@@ -177,7 +180,7 @@ def publish_event(event: IntrusionEvent, deduper: EventDeduper, sink: EventSink,
 # ---------------------------------------------------------------------------- in-process sink
 
 class LocalEventSink(EventSink):
-    """Bounded in-memory queue + one thread per camera (until P2-3 moves this to Redis Streams).
+    """Bounded in-memory queue + one thread per camera (legacy_ws mode; media_server uses Redis Streams).
 
     Per event: save the raw-frame snapshot, insert the ``events`` row **before** notifying, deliver
     to the owner's notification accounts (cached, see ``notification_accounts``), then write the
@@ -273,7 +276,7 @@ class LocalEventSink(EventSink):
                     logger.error("Snapshot not saved: %s", exc)
                 event.frame = None   # free the frame early
             elif event.snapshot_path:
-                # Saved upstream (AI worker's StreamEventSink, P2-2): attach the file if it is there.
+                # Saved upstream (snapshot already on disk): attach the file if it is there.
                 root = self.snapshot_root
                 if root is None:
                     from app.core.config import SAVED_IMAGES_PATH as root

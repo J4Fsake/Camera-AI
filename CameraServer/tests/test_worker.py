@@ -347,11 +347,10 @@ def test_stream_publisher_background_thread_buffer_and_redis_outage():
         assert pub.stop(timeout=2)
 
 
-def test_stream_event_sink_snapshot_xadd_and_temporary_bridge(tmp_path):
+def test_stream_event_sink_snapshot_then_xadd_only(tmp_path):
     from app.services import file_service
 
     r = fakeredis.FakeRedis()
-    bridge = CollectEvents()
     saved = []
 
     def writer(frm, camera_id, event_id, when):
@@ -359,24 +358,52 @@ def test_stream_event_sink_snapshot_xadd_and_temporary_bridge(tmp_path):
         saved.append(rel)
         return str(tmp_path / "x.jpg"), rel
 
-    sink = StreamEventSink(CAM, r, maxlen=100, bridge=bridge, snapshot_writer=writer)
+    sink = StreamEventSink(CAM, r, maxlen=100, snapshot_writer=writer)
     ev = _event(snapshot_path=None, frame=frame(9))
     assert sink.process(ev) is True
     ((_, fields),) = r.xrange("events")
     back = schemas.decode_event(fields)
     assert back.id == ev.id and back.snapshot_path == saved[0]
-    assert bridge.events == [ev] and ev.frame is None and ev.snapshot_path == saved[0]
+    assert ev.frame is None and ev.snapshot_path == saved[0]
+    assert not hasattr(sink, "bridge")                     # P2-3: no in-process delivery any more
+    # the notifier group exists before the first entry, so the consumer gets it even if it never ran
+    ((group,),) = [[g for g in r.xinfo_groups("events")]]
+    assert group["name"] in (b"notifier", "notifier") and group["pending"] == 0
     assert file_service  # module importable (default writer)
 
     class Down:
-        def xadd(self, *a, **k):
+        def xgroup_create(self, *a, **k):
             import redis
 
             raise redis.ConnectionError("down")
 
-    sink2 = StreamEventSink(CAM, Down(), bridge=bridge, snapshot_writer=writer, attempts=2, retry_initial=0.01)
-    assert sink2.process(_event(frame=frame())) is False   # stream failed...
-    assert len(bridge.events) == 2                         # ...but local delivery still runs (until P2-3)
+        xadd = xgroup_create
+
+    sink2 = StreamEventSink(CAM, Down(), snapshot_writer=writer, attempts=2, retry_initial=0.01)
+    assert sink2.process(_event(frame=frame())) is False   # stream failed: event lost, counted
+
+
+def test_stream_event_sink_retries_until_redis_is_back():
+    import redis
+
+    r = fakeredis.FakeRedis()
+
+    class Flaky:
+        def __init__(self):
+            self.fails = 3
+
+        def xgroup_create(self, *a, **k):
+            return r.xgroup_create(*a, **k)
+
+        def xadd(self, *a, **k):
+            if self.fails:
+                self.fails -= 1
+                raise redis.ConnectionError("down")
+            return r.xadd(*a, **k)
+
+    sink = StreamEventSink(CAM, Flaky(), snapshot_writer=lambda *a: ("p", "rel.jpg"), retry_initial=0.01)
+    assert sink.process(_event(frame=frame())) is True     # attempts=None: retried until it worked
+    assert r.xlen("events") == 1
 
 
 def test_stream_event_sink_thread_lifecycle():

@@ -2,8 +2,8 @@
 
 Reads every online camera from MediaMTX over RTSP, runs the shared pipeline (InferenceEngine,
 ByteTrack, zones, intrusion, FaceWorker) and publishes to Redis:
-``detections:<camera_id>`` stream, ``events`` stream (+ snapshot on the shared volume), listens on the
-``control`` channel. ``/metrics`` + ``/healthz`` on ``WORKER_METRICS_PORT`` (9100).
+``detections:<camera_id>`` stream, ``events`` stream (+ snapshot on the shared volume; the event
+consumer, ``python -m app.event_consumer``, stores and notifies), listens on the ``control`` channel. ``/metrics`` + ``/healthz`` on ``WORKER_METRICS_PORT`` (9100).
 Never imports FastAPI (checked by tests/test_worker.py).
 """
 
@@ -27,7 +27,6 @@ def build_pipeline_factory(*, redis_client, publisher, inference_engine, face_wo
     from app.messaging.redis_bus import RedisDetectionSink, StreamEventSink
     from app.pipeline.camera_pipeline import CameraPipeline
     from app.pipeline.rtsp_source import RtspFrameSource
-    from app.services.event_sink import LocalEventSink
     from app.worker.discovery import rtsp_url
     from app.worker.service import FR, PD, CameraUnknown
 
@@ -44,9 +43,10 @@ def build_pipeline_factory(*, redis_client, publisher, inference_engine, face_wo
         source = RtspFrameSource(camera_id, url, open_timeout=cfg.rtsp_open_timeout_seconds,
                                  read_timeout=cfg.rtsp_read_timeout_seconds,
                                  backoff_max=cfg.rtsp_reconnect_max_seconds)
-        # TEMPORARY until P2-3: DB row + notifications in-process after XADD events.
-        bridge = LocalEventSink(camera_id) if cfg.worker_local_event_delivery else None
-        event_sink = StreamEventSink(camera_id, redis_client, maxlen=cfg.events_stream_maxlen, bridge=bridge)
+        # Snapshot + XADD events only: the events row and the notifications belong to the event
+        # consumer (python -m app.event_consumer, P2-3).
+        event_sink = StreamEventSink(camera_id, redis_client, maxlen=cfg.events_stream_maxlen,
+                                     group=cfg.event_consumer_group)
         pipeline = CameraPipeline(
             camera_id, user_id,
             source=source,

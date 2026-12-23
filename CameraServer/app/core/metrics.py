@@ -75,7 +75,7 @@ MJPEG_BYTES_SENT = Counter("mjpeg_bytes_sent_total", "MJPEG bytes yielded to vie
 EVENT_QUEUE_DEPTH = Gauge("event_queue_depth", "Pending intrusion events", ["camera"])
 # status: created (accepted by the event sink), deduped (same camera/zone/identity within the cooldown),
 # db_error (row could not be written; the notification is still sent),
-# stream_error (AI worker: XADD events failed after its retries; the local delivery still runs until P2-3)
+# stream_error (AI worker: event lost, XADD events did not succeed before the pipeline stopped)
 EVENTS = Counter("events_total", "Intrusion events by outcome", ["status"])
 EVENTS_DROPPED = Counter(
     "events_dropped_total", "Intrusion events lost because the event queue was full (or the recorder stopped)",
@@ -119,6 +119,31 @@ DETECTION_LATENCY = Histogram(
     "detection_latency_seconds", "Frame timestamp to detections entry published (AI worker)",
     buckets=_STAGE_BUCKETS,
 )
+
+
+# ---- Event consumer process (app.event_consumer, P2-3): notifier group on the events stream ----
+EVENT_CONSUMER_MESSAGES = Counter(
+    "event_consumer_messages_total",
+    "Entries of the events stream handled by the consumer (outcome: acked = stored + notified, "
+    "retry = left pending for redelivery, dlq = moved to events:dlq and ACKed, invalid = undecodable "
+    "(also sent to the DLQ), trimmed = pending entry already trimmed from the stream)",
+    ["outcome"],
+)
+EVENT_CONSUMER_SECONDS = Histogram(
+    "event_consumer_processing_seconds", "Time to process one events entry (DB + notifications)",
+    buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0),
+)
+EVENT_DELIVERY_LATENCY = Histogram(
+    "event_delivery_latency_seconds", "Event detected (ts) to its entry ACKed by the consumer",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 300.0, 900.0),
+)
+# Gauges refreshed by the consumer every few seconds (each consumer reports the same group-wide value:
+# aggregate with max(), not sum()).
+REDIS_STREAM_PENDING = Gauge(
+    "redis_stream_pending", "Entries delivered to the consumer group but not ACKed yet (XPENDING)",
+    ["stream", "group"],
+)
+DLQ_SIZE = Gauge("dlq_size", "Entries in the dead-letter stream (XLEN)", ["stream"])
 
 
 @contextmanager

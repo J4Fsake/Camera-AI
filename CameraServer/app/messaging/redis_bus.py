@@ -7,10 +7,12 @@
 * ``RedisDetectionSink`` — ``ResultSink`` of the worker's pipelines: one ``detections:<id>`` entry per
   frame processed with AI on.
 * ``StreamEventSink`` — ``EventSink`` of the worker's pipelines: own thread per camera, saves the
-  snapshot on the shared volume, ``XADD events`` (3 attempts), then — TEMPORARY until P2-3 ships the
-  ``events`` consumer group — hands the event to an in-process ``LocalEventSink`` (``bridge``) that
-  writes the ``events`` row and sends the notifications exactly as the API did in legacy_ws mode.
-  P2-3: delete the bridge (``WORKER_LOCAL_EVENT_DELIVERY``) once the consumer owns DB + notifications.
+  snapshot on the shared volume, then ``XADD events`` (retried with backoff until it succeeds or the
+  pipeline stops). That is all the worker does with an event: the ``events`` row and the notifications
+  belong to the ``notifier`` consumer group (P2-3, ``app/event_consumer``). Before its first XADD the
+  sink creates that group at ``$`` (idempotent), so events published before the consumer ever ran are
+  still delivered to it.
+* ``ensure_group`` — ``XGROUP CREATE … MKSTREAM``, BUSYGROUP ignored.
 * ``ControlPublisher`` (API) / ``ControlSubscriber`` (worker) — ``control`` channel; the subscriber
   reconnects with backoff and calls ``on_subscribed`` after every (re)subscribe so the worker reloads
   state it may have missed while disconnected (pub/sub does not buffer).
@@ -29,7 +31,7 @@ from app.core.metrics import (
     REDIS_PUBLISHED,
 )
 from app.messaging.schemas import (
-    CONTROL_CHANNEL, EVENTS_STREAM, ControlMessage, MessageError, detections_stream, encode_detections,
+    CONTROL_CHANNEL, EVENTS_GROUP, EVENTS_STREAM, ControlMessage, MessageError, detections_stream, encode_detections,
     encode_event,
 )
 from app.pipeline.sinks import ResultSink
@@ -55,6 +57,20 @@ def connect(url: str, *, socket_timeout: float = 5.0, connect_timeout: float = 2
         socket_keepalive=True,
         health_check_interval=10,
     )
+
+
+def ensure_group(client, stream: str, group: str, start_id: str = "$") -> bool:
+    """Create consumer group ``group`` on ``stream`` (and the stream). Returns True if it was created,
+    False if it already existed."""
+    import redis
+
+    try:
+        client.xgroup_create(stream, group, id=start_id, mkstream=True)
+        return True
+    except redis.ResponseError as e:
+        if "BUSYGROUP" in str(e):
+            return False
+        raise
 
 
 class _RateLimitedLog:
@@ -184,25 +200,29 @@ class RedisDetectionSink(ResultSink):
 # ============================================================================== events
 
 class StreamEventSink(EventSink):
-    """Snapshot → ``XADD events`` → optional in-process ``bridge`` sink (temporary, see module doc)."""
+    """Snapshot → ``XADD events`` (see module doc). ``attempts=None`` retries until the pipeline stops;
+    events still queued then are dropped and counted (``events_dropped_total``)."""
 
-    def __init__(self, camera_id: str, client, *, maxlen: int = 10000, bridge: Optional[EventSink] = None,
-                 snapshot_writer: Optional[Callable] = None, attempts: int = 3, retry_initial: float = 0.5,
-                 maxsize: int = 50):
+    def __init__(self, camera_id: str, client, *, maxlen: int = 10000, group: Optional[str] = EVENTS_GROUP,
+                 snapshot_writer: Optional[Callable] = None, attempts: Optional[int] = None,
+                 retry_initial: float = 0.5, retry_max: float = 5.0, maxsize: int = 50):
         self.camera_id = camera_id
         self.client = client
         self.maxlen = int(maxlen)
-        self.bridge = bridge
+        self.group = group
+        self._group_ready = group is None
         if snapshot_writer is None:
             from app.services.file_service import FileLoader
 
             snapshot_writer = FileLoader.save_snapshot
         self.snapshot_writer = snapshot_writer
-        self.attempts = max(1, int(attempts))
+        self.attempts = None if attempts is None else max(1, int(attempts))
         self.retry_initial = retry_initial
+        self.retry_max = retry_max
         self._queue: "queue.Queue[IntrusionEvent]" = queue.Queue(maxsize=maxsize)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"events-{camera_id[:8]}", daemon=True)
+        self._log = _RateLimitedLog()
         self.published = 0
 
     # -- EventSink
@@ -216,24 +236,18 @@ class StreamEventSink(EventSink):
             return False
 
     def queue_depth(self) -> int:
-        return self._queue.qsize() + (self.bridge.queue_depth() if self.bridge is not None else 0)
+        return self._queue.qsize()
 
     def start(self) -> None:
-        if self.bridge is not None:
-            self.bridge.start()
         self._thread.start()
 
     def request_stop(self) -> None:
         self._stop.set()
-        if self.bridge is not None:
-            self.bridge.request_stop()
 
     def join(self, timeout: float = 5.0) -> bool:
-        deadline = time.monotonic() + timeout
         if self._thread.is_alive() and self._thread is not threading.current_thread():
             self._thread.join(timeout)
-        bridge_done = self.bridge.join(max(0.0, deadline - time.monotonic())) if self.bridge is not None else True
-        return not self._thread.is_alive() and bridge_done
+        return not self._thread.is_alive()
 
     @property
     def thread(self) -> threading.Thread:
@@ -272,7 +286,7 @@ class StreamEventSink(EventSink):
                         event.frame, event.camera_id, event.id, event.detected_at.astimezone().replace(tzinfo=None))
                 except Exception as exc:
                     logger.error("Snapshot not saved: %s", exc)
-                event.frame = None   # free the frame early; the bridge reads the file from disk
+                event.frame = None   # free the frame early; the consumer reads the file from disk
 
             published = self._xadd(encode_event(event))
             if published:
@@ -281,28 +295,28 @@ class StreamEventSink(EventSink):
             else:
                 REDIS_PUBLISH_ERRORS.labels("events").inc()
                 EVENTS.labels("stream_error").inc()
-                logger.error("Event not added to the '%s' stream after %d attempts", EVENTS_STREAM, self.attempts)
-
-            # TEMPORARY (until P2-3): DB row + notifications in-process, as in legacy_ws mode.
-            if self.bridge is not None and not self.bridge.emit(event):
-                EVENTS_DROPPED.labels(event.camera_id).inc()
-                logger.warning("Local event delivery queue full, event %s not delivered", event.id)
+                logger.error("Event lost: not added to the '%s' stream (pipeline stopping or %s attempts failed)",
+                             EVENTS_STREAM, self.attempts)
             return published
 
     def _xadd(self, fields: dict) -> bool:
         errors = _redis_errors()
         wait = self.retry_initial
-        for attempt in range(1, self.attempts + 1):
+        attempt = 0
+        while True:
+            attempt += 1
             try:
+                if not self._group_ready:
+                    ensure_group(self.client, EVENTS_STREAM, self.group, "$")
+                    self._group_ready = True
                 self.client.xadd(EVENTS_STREAM, fields, maxlen=self.maxlen, approximate=True)
                 return True
             except errors as e:
-                logger.warning("XADD %s failed (attempt %d/%d): %s", EVENTS_STREAM, attempt, self.attempts,
-                               type(e).__name__)
-                if attempt == self.attempts or self._stop.wait(wait):
+                self._log(logging.WARNING, "XADD %s failed (attempt %d), retrying: %s", EVENTS_STREAM, attempt,
+                          type(e).__name__)
+                if (self.attempts is not None and attempt >= self.attempts) or self._stop.wait(wait):
                     return False
-                wait *= 2
-        return False
+                wait = min(wait * 2, self.retry_max)
 
 
 # ============================================================================== control

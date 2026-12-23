@@ -294,7 +294,7 @@
   },
   {
    "type": "row",
-   "title": "Queues and batching (Redis pending: after P2-3)",
+   "title": "Queues and batching",
    "collapsed": false,
    "gridPos": {
     "h": 1,
@@ -400,8 +400,8 @@
   },
   {
    "type": "timeseries",
-   "title": "Redis stream pending (available after P2-3)",
-   "description": "",
+   "title": "Events stream: pending / retries / DLQ moves",
+   "description": "pending: entries delivered to the notifier group but not ACKed (XPENDING, max over consumers); retries/s and to DLQ/s from event_consumer_messages_total; acked/s = stored + notified",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -434,9 +434,36 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "sum(redis_stream_pending)",
+     "expr": "max(redis_stream_pending{stream=\"events\"})",
      "legendFormat": "pending",
      "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(event_consumer_messages_total{outcome=\"acked\"}[5m]))",
+     "legendFormat": "acked/s",
+     "refId": "B"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(event_consumer_messages_total{outcome=\"retry\"}[5m]))",
+     "legendFormat": "retries/s",
+     "refId": "C"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(event_consumer_messages_total{outcome=~\"dlq|invalid\"}[5m]))",
+     "legendFormat": "to DLQ/s",
+     "refId": "D"
     }
    ]
   },
@@ -696,8 +723,8 @@
   },
   {
    "type": "timeseries",
-   "title": "DLQ size (available after P2-3)",
-   "description": "",
+   "title": "DLQ size (events:dlq)",
+   "description": "Entries that failed EVENT_CONSUMER_MAX_DELIVERIES deliveries (or were undecodable). Inspect: XRANGE events:dlq - +; replay: python -m app.event_consumer --replay-dlq",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -730,7 +757,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "sum(dlq_size)",
+     "expr": "max(dlq_size)",
      "legendFormat": "DLQ",
      "refId": "A"
     }

@@ -309,7 +309,8 @@ class Settings(BaseSettings):
     detections_stream_maxlen: int = Field(
         default=500, ge=10, le=1_000_000, validation_alias=AliasChoices("DETECTIONS_STREAM_MAXLEN"),
     )
-    # Approximate length cap of the events stream (P2-3's consumer group reads it).
+    # Approximate length cap of the events stream (read by the event consumer's group, P2-3). Entries
+    # trimmed before the consumer got to them are lost (counted as event_consumer_messages_total{outcome="trimmed"}).
     events_stream_maxlen: int = Field(
         default=10_000, ge=100, le=10_000_000, validation_alias=AliasChoices("EVENTS_STREAM_MAXLEN"),
     )
@@ -326,16 +327,63 @@ class Settings(BaseSettings):
     # /metrics + /healthz of the worker.
     worker_metrics_host: str = Field(default="0.0.0.0", validation_alias=AliasChoices("WORKER_METRICS_HOST"))
     worker_metrics_port: int = Field(default=9100, ge=0, le=65535, validation_alias=AliasChoices("WORKER_METRICS_PORT"))
-    # TEMPORARY until P2-3 (event consumer): the worker also writes the events row and sends the
-    # notifications in-process after XADD events. Turn off once the consumer runs.
-    worker_local_event_delivery: bool = Field(
-        default=True, validation_alias=AliasChoices("WORKER_LOCAL_EVENT_DELIVERY"),
-    )
     # RTSP reader: open / read timeouts and the reconnect backoff cap (seconds).
     rtsp_open_timeout_seconds: float = Field(default=10.0, gt=0, le=120, validation_alias=AliasChoices("RTSP_OPEN_TIMEOUT_SECONDS"))
     rtsp_read_timeout_seconds: float = Field(default=5.0, gt=0, le=120, validation_alias=AliasChoices("RTSP_READ_TIMEOUT_SECONDS"))
     rtsp_reconnect_max_seconds: float = Field(
         default=10.0, gt=0, le=300, validation_alias=AliasChoices("RTSP_RECONNECT_MAX_SECONDS"),
+    )
+
+    # ---- Event consumer (P2-3, python -m app.event_consumer) ----
+    # Consumer group on the events stream. The worker creates it at "$" before its first XADD; the
+    # consumer creates it at EVENT_CONSUMER_GROUP_START_ID if missing ("$" = only new events, "0" =
+    # everything still in the stream; "$" avoids re-alerting old events on the first deploy).
+    event_consumer_group: str = Field(
+        default="notifier", min_length=1, max_length=64, validation_alias=AliasChoices("EVENT_CONSUMER_GROUP"),
+    )
+    event_consumer_group_start_id: str = Field(
+        default="$", pattern=r"^(\$|\d+(-\d+)?)$", validation_alias=AliasChoices("EVENT_CONSUMER_GROUP_START_ID"),
+    )
+    # Consumer name inside the group; empty = host name (stable per container, so a restarted container
+    # first re-processes its own pending entries).
+    event_consumer_name: Optional[str] = Field(default=None, validation_alias=AliasChoices("EVENT_CONSUMER_NAME"))
+    # XREADGROUP COUNT / BLOCK.
+    event_consumer_batch_size: int = Field(
+        default=10, ge=1, le=1000, validation_alias=AliasChoices("EVENT_CONSUMER_BATCH_SIZE"),
+    )
+    event_consumer_block_ms: int = Field(
+        default=2000, ge=10, le=60_000, validation_alias=AliasChoices("EVENT_CONSUMER_BLOCK_MS"),
+    )
+    # An entry delivered but not ACKed for this long is re-claimed (XAUTOCLAIM) and processed again: the
+    # retry delay of a failed delivery, and how long a crashed consumer's entries wait. The consumer
+    # refreshes the idle time of the entry it is working on after every recipient, so a slow delivery
+    # is not stolen by another consumer.
+    event_consumer_min_idle_ms: int = Field(
+        default=30_000, ge=100, le=86_400_000, validation_alias=AliasChoices("EVENT_CONSUMER_MIN_IDLE_MS"),
+    )
+    # How often to run XAUTOCLAIM.
+    event_consumer_claim_interval_seconds: float = Field(
+        default=5.0, gt=0, le=3600, validation_alias=AliasChoices("EVENT_CONSUMER_CLAIM_INTERVAL_SECONDS"),
+    )
+    # Deliveries (XPENDING delivery count) after which a still failing entry goes to events:dlq and is ACKed.
+    event_consumer_max_deliveries: int = Field(
+        default=5, ge=1, le=100, validation_alias=AliasChoices("EVENT_CONSUMER_MAX_DELIVERIES"),
+    )
+    # Send attempts per recipient inside one delivery (backoff NOTIFY_RETRY_INITIAL_SECONDS…); the
+    # redelivery above is the outer retry, so this stays small (NOTIFY_RETRY_ATTEMPTS is for legacy_ws).
+    event_consumer_notify_attempts: int = Field(
+        default=3, ge=1, le=20, validation_alias=AliasChoices("EVENT_CONSUMER_NOTIFY_ATTEMPTS"),
+    )
+    # Approximate length cap of events:dlq.
+    events_dlq_maxlen: int = Field(
+        default=10_000, ge=100, le=10_000_000, validation_alias=AliasChoices("EVENTS_DLQ_MAXLEN"),
+    )
+    # /metrics + /healthz of the consumer (0 = off).
+    event_consumer_metrics_host: str = Field(
+        default="0.0.0.0", validation_alias=AliasChoices("EVENT_CONSUMER_METRICS_HOST"),
+    )
+    event_consumer_metrics_port: int = Field(
+        default=9101, ge=0, le=65535, validation_alias=AliasChoices("EVENT_CONSUMER_METRICS_PORT"),
     )
 
     # ---- Notification sender accounts ----
@@ -423,6 +471,7 @@ class Settings(BaseSettings):
         "mediamtx_internal_password",
         "redis_url",
         "mediamtx_playback_public_url",
+        "event_consumer_name",
     )
     @classmethod
     def _blank_to_none(cls, value: Optional[str]) -> Optional[str]:
