@@ -33,7 +33,7 @@ This file records what is in flight, PR numbers, and the procedure.
 | 5 | P1-5, P1-6, P1-7, P3-2 | P3-2 waits for a free slot. |
 | 6 | P2-1, P3-1 | |
 | 7 | P2-2, P2-5 | |
-| 8 | P2-3, P2-4 | |
+| 8 | P2-3, P2-4 | P2-3 waits for a free slot. |
 | 9 | P4-3, P5-1 | |
 | 10 | P4-4 | |
 
@@ -87,7 +87,8 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-6 | opus/high | task/P1-6 | #15 | MERGED | wave 5. USER STEP: apply recordings migration. OPS-6 fixed too. New BUG-19 |
 | P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
 | P2-1 | opus/high | task/P2-1 | #16 | MERGED | wave 6. MediaMTX 1.23.0; ingest 3.23→0.70 Mbit/s. USER STEPS: MEDIAMTX_HOOK_SECRET, MEDIAMTX_INTERNAL_PASSWORD (PR #16) |
-| P2-2 | opus/high | task/P2-2 | — | RUNNING | wave 7; hit 5h limit once, resumed |
+| P2-2 | opus/high | task/P2-2 | #18 | MERGED | wave 7. Worker + Redis 8.10.2; zone update <230 ms. TEMP dual event path (WORKER_LOCAL_EVENT_DELIVERY) → P2-3 removes. New BUG-22, BUG-23 |
+| P2-4 | opus/high | task/P2-4 | — | RUNNING | wave 8; also BUG-22 |
 | P2-5 | sonnet/high | task/P2-5 | — | RUNNING | wave 7 |
 | P3-1 | sonnet/high | task/P3-1 | — | RUNNING | wave 6; tries dynamic-batch ONNX for PERF-10; hit 5h limit once, resumed |
 | P3-2 | sonnet/high | task/P3-2 | #17 | MERGED | wave 5. FACE_THRESHOLD 0.5→0.37, strategy mean, min face 32px. New BUG-20, BUG-21 |
