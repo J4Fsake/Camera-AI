@@ -1,11 +1,9 @@
 import os
 import cv2
-import json
 import logging
 import time
 import threading
 from concurrent.futures import CancelledError, TimeoutError as FutureTimeout
-from datetime import datetime, timedelta
 from queue import Queue, Empty, Full
 
 import numpy as np
@@ -17,6 +15,7 @@ from app.core.metrics import (
 )
 from app.services.frame_hub import FrameHub
 from app.services.recorder_lifecycle import RecorderLifecycle, RecorderState
+from app.services.segment_writer import SegmentWriter
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.face_gallery import FaceGallery
 
@@ -38,11 +37,13 @@ class StreamRecorder:
     Created by ``CameraManager.get_or_create`` (camera websocket only). Lifecycle (``self.lifecycle``):
     ACTIVE while frames arrive; ``mark_idle`` (disconnect / idle timeout) finalizes the open segment;
     the next frame opens a new one; ``stop`` ends the threads (the worker finalizes its segment on exit).
-    The mp4 writer is only ever touched by the worker thread, so it is released exactly once.
+    Recording (P1-6): the worker hands each raw decoded frame (before boxes / FPS are drawn) with its
+    receive timestamp to ``self.segment_writer``, whose own thread encodes and owns the mp4 files;
+    only the worker thread talks to the writer (write / finalize / close).
     """
 
     def __init__(self, camera_id: str,
-                 frame_skip=None, rotate_seconds=60, fixed_fps=15, clock=time.monotonic, face_worker=None,
+                 frame_skip=None, fixed_fps=15, clock=time.monotonic, face_worker=None,
                  inference_engine=None):
 
         self.camera_id = camera_id
@@ -121,13 +122,15 @@ class StreamRecorder:
         self.record_dir = os.path.join(RECORDINGS_PATH, camera_id)
         os.makedirs(self.record_dir, exist_ok=True)
 
+        # Pipeline rate cap when AI is off (and ByteTrack's buffer); recordings use real timestamps.
         self.fixed_fps = fixed_fps
-        self.rotate_seconds = rotate_seconds
-        self.frames_per_video = self.fixed_fps * self.rotate_seconds
-        self.frame_count_for_rotation = 0
-        self.out = None
-        self.current_meta = None
-        self.current_date_dir = None
+        # Its thread starts on the first frame, so nothing leaks if a later init step fails.
+        self.segment_writer = SegmentWriter(
+            camera_id, self.user_id, self.record_dir,
+            segment_seconds=settings.recording_segment_seconds,
+            queue_frames=settings.recording_queue_frames,
+            crf=settings.recording_crf,
+        ) if settings.recording_enabled else None
 
         # -----------------------------
         # FPS meter
@@ -242,8 +245,9 @@ class StreamRecorder:
         except Exception:
             logger.exception("Camera %s: worker crashed", self.camera_id)
         finally:
-            # The only place besides rotation / mark_idle that releases the writer: same thread.
-            self._finalize_segment()
+            # Encode what is queued and close the open segment before the thread ends.
+            if self.segment_writer is not None:
+                self.segment_writer.close(timeout=3.0)
 
     def _worker_body(self):
         tracked = []
@@ -283,6 +287,8 @@ class StreamRecorder:
             frame = self._decode(item[0])
             if frame is None:
                 continue
+            # Record the raw frame (no boxes / FPS text, BUG-8), stamped with its receive time (BUG-1).
+            self._write_video(frame, item[1])
 
             self._update_fps()
             FRAMES_PROCESSED.labels(self.camera_id).inc()
@@ -295,10 +301,9 @@ class StreamRecorder:
 
                 with stage_timer("draw"):
                     self.drawer.draw_fps(frame, self.avg_fps)
-                self._write_video(frame)
                 self._publish(frame)
-                # Cap at fixed_fps (the recording is written at that rate, see P1-6), counting the time
-                # spent on this frame: since decoding moved here, a flat sleep(1/fps) fell below 15 fps.
+                # Cap the live view at fixed_fps, counting the time spent on this frame (since decoding
+                # moved here, a flat sleep(1/fps) fell below 15 fps). Recordings keep real timestamps.
                 remaining = 1 / self.fixed_fps - (time.monotonic() - started)
                 if remaining > 0:
                     time.sleep(remaining)
@@ -348,7 +353,6 @@ class StreamRecorder:
 
             with stage_timer("draw"):
                 self.drawer.draw_fps(frame, self.avg_fps)
-            self._write_video(frame)
 
             self.frame_id += 1
             self._publish(frame)
@@ -545,115 +549,19 @@ class StreamRecorder:
             self.fps_start_time = now
 
     # ==============================================================
-    # Video writing (GIỮ NGUYÊN)
+    # Video writing (P1-6: SegmentWriter, own thread)
     # ==============================================================
-    def _write_video(self, frame):
-        with stage_timer("record"):
-            if self.out is None or self.frame_count_for_rotation >= self.frames_per_video:
-                self._init_writer(frame)
-                self.frame_count_for_rotation = 0
-            self.out.write(frame)
-            self.frame_count_for_rotation += 1
+    def _write_video(self, frame, received_at: float):
+        if self.segment_writer is None:
+            return
+        with stage_timer("record"):   # copy + enqueue only; encoding is "record_encode"
+            self.segment_writer.write(frame, received_at)
 
     def _finalize_segment(self):
-        """Release the open writer (moov atom written, file playable) and set ``end`` in meta.json.
+        """Close the open segment once the frames already queued are encoded (camera IDLE).
         Worker thread only; a no-op when no segment is open."""
-        out = self.out
-        self.frame_count_for_rotation = 0
-        if out is None:
-            return
-        try:
-            out.release()
-        except Exception:
-            logger.exception("Camera %s: releasing the video writer failed", self.camera_id)
-        try:
-            self._update_meta_end()
-        except Exception:
-            logger.exception("Camera %s: updating meta.json failed", self.camera_id)
-        if self.current_meta:
-            logger.info("Camera %s: segment finalized: %s", self.camera_id, self.current_meta.get("file"))
-        self.current_meta = None
-        self.out = None   # last, so "out is None" means the file and meta.json are complete
-
-    def _init_writer(self, frame):
-        self._finalize_segment()
-
-        now = datetime.now()
-        date_dir = now.strftime("%Y-%m-%d")
-        self.current_date_dir = os.path.join(self.record_dir, date_dir)
-        os.makedirs(self.current_date_dir, exist_ok=True)
-
-        # A reconnect within the same second (segment finalized on disconnect, new one opened) must not
-        # overwrite the previous file: take the next free second (names stay record_HHMMSS.mp4).
-        taken = self._meta_files()
-        start = now
-        for _ in range(60):
-            filename = f"record_{start.strftime('%H%M%S')}.mp4"
-            path = os.path.join(self.current_date_dir, filename)
-            free = filename not in taken and not os.path.exists(path)
-            if free or start.date() != now.date():
-                break
-            start += timedelta(seconds=1)
-
-        fourcc = cv2.VideoWriter_fourcc(*'avc1')
-        h, w = frame.shape[:2]
-        self.out = cv2.VideoWriter(path, fourcc, self.fixed_fps, (w, h), True)
-
-        logger.info("Camera %s: recording started: %s", self.camera_id, path)
-
-        self.current_meta = {
-            "start": now.strftime("%H:%M:%S"),
-            "end": None,
-            "file": filename
-        }
-        self._append_meta_file()
-
-    def _meta_files(self) -> set:
-        """File names already listed in today's meta.json (a writer that failed to open leaves no file)."""
-        try:
-            with open(os.path.join(self.current_date_dir, "meta.json"), "r", encoding="utf-8") as f:
-                return {item.get("file") for item in json.load(f) if isinstance(item, dict)}
-        except (OSError, ValueError, TypeError):
-            return set()
-
-    def _append_meta_file(self):
-        meta_path = os.path.join(self.current_date_dir, "meta.json")
-        data = []
-        if os.path.exists(meta_path):
-            try:
-                data = json.load(open(meta_path, "r", encoding="utf-8"))
-            except:
-                pass
-        data.append(self.current_meta)
-        json.dump(data, open(meta_path, "w", encoding="utf-8"), indent=2)
-
-    def _update_meta_end(self):
-        if not self.current_meta:
-            return
-
-        # Cập nhật end trong RAM
-        self.current_meta["end"] = datetime.now().strftime("%H:%M:%S")
-
-        # Cập nhật lại file meta.json
-        meta_path = os.path.join(self.current_date_dir, "meta.json")
-        data = []
-        if os.path.exists(meta_path):
-            try:
-                with open(meta_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except:
-                pass
-
-        # Tìm entry hiện tại và update end
-        for item in data:
-            if item["file"] == self.current_meta["file"]:
-                item["end"] = self.current_meta["end"]
-                break
-
-        # Ghi lại file
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-
+        if self.segment_writer is not None:
+            self.segment_writer.finalize()
 
     # ==============================================================
     # MJPEG streaming

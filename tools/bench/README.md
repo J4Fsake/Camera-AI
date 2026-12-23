@@ -111,9 +111,9 @@ per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces b
 |---|---|---|
 | `camera_frames_received_total` | counter | camera |
 | `camera_frames_processed_total` | counter | camera |
-| `camera_frames_dropped_total` | counter | camera, stage (`decode` (worker, since P1-2), `ingest_queue`, `worker_drain`, `idle` = queued when the camera went IDLE) |
+| `camera_frames_dropped_total` | counter | camera, stage (`decode` (worker, since P1-2), `ingest_queue`, `worker_drain`, `idle` = queued when the camera went IDLE, `record_queue` = recording encoder queue full, `record_error` = no segment could be opened) |
 | `camera_pipeline_fps` | gauge | camera |
-| `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record`, `encode_mjpeg`); since P1-5 `detect` is one call of the shared detector (a whole batch) on the engine's scheduler thread; since P1-4 `face` is timed on the FaceWorker thread (detect+embed+match per crop), not in the pipeline |
+| `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record` = copy + enqueue on the worker, `record_encode` = H.264 encode on the recording thread (since P1-6), `encode_mjpeg`); since P1-5 `detect` is one call of the shared detector (a whole batch) on the engine's scheduler thread; since P1-4 `face` is timed on the FaceWorker thread (detect+embed+match per crop), not in the pipeline |
 | `mjpeg_viewers` | gauge | camera |
 | `mjpeg_frames_sent_total`, `mjpeg_bytes_sent_total` | counter | camera |
 | `event_queue_depth` | gauge | camera |

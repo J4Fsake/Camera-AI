@@ -312,6 +312,53 @@ export type Database = {
         };
         Relationships: [];
       };
+      recordings: {
+        Row: {
+          camera_id: string;
+          codec: string;
+          created_at: string;
+          duration_ms: number | null;
+          ended_at: string | null;
+          id: string;
+          path: string;
+          size_bytes: number | null;
+          started_at: string;
+          user_id: string;
+        };
+        Insert: {
+          camera_id: string;
+          codec?: string;
+          created_at?: string;
+          duration_ms?: number | null;
+          ended_at?: string | null;
+          id?: string;
+          path: string;
+          size_bytes?: number | null;
+          started_at: string;
+          user_id: string;
+        };
+        Update: {
+          camera_id?: string;
+          codec?: string;
+          created_at?: string;
+          duration_ms?: number | null;
+          ended_at?: string | null;
+          id?: string;
+          path?: string;
+          size_bytes?: number | null;
+          started_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recordings_camera_id_fkey";
+            columns: ["camera_id"];
+            isOneToOne: false;
+            referencedRelation: "cameras";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
       restricted_zones: {
         Row: {
           camera_id: string;
