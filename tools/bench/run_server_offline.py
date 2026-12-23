@@ -4,7 +4,8 @@ Nothing in ``CameraServer/app`` is changed: before importing the app this script
   * puts a fake ``app.database.supabase_client`` in ``sys.modules`` (any real call raises),
   * monkeypatches the repositories (camera owner, device token, feature flags, zones, roles,
     notification accounts),
-  * monkeypatches ``Notification.send_email_image/send_telegram_image`` to no-ops,
+  * monkeypatches the Gmail/Telegram senders to no-ops that report success, and keeps ``events``
+    rows in memory (each row and its notify_status is printed),
   * overrides every credential-bearing setting via environment variables, so a real
     ``CameraServer/.env`` is never used to talk to Supabase, Gmail or Telegram.
 
@@ -30,9 +31,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_common import BENCH_USER_ID, DEFAULT_DEVICE_TOKEN, DEFAULT_JWT_SECRET, OFFLINE_SUPABASE_URL  # noqa: E402
 
-# Central rectangle (normalised 0-1): people walking through the middle trigger intrusion events.
+# Central band (normalised 0-1) down to the bottom edge: people in the middle trigger intrusion events
+# with either anchor (the default "foot" point of someone cut off by the frame edge is at y = 1.0).
 ZONE = {"id": "bench-zone", "name": "bench",
-        "polygon_points": [[0.25, 0.05], [0.75, 0.05], [0.75, 0.95], [0.25, 0.95]]}
+        "polygon_points": [[0.25, 0.05], [0.75, 0.05], [0.75, 1.01], [0.25, 1.01]]}
 
 
 def main() -> None:
@@ -89,7 +91,8 @@ def main() -> None:
     from app.database.repositories.notification_account_repository import NotificationAccountRepository
     from app.database.repositories.restricted_zone_repository import RestrictedZoneRepository
     from app.database.repositories.user_role_repository import UserRoleRepository
-    from app.utils.notification import Notification
+    from app.database.repositories.event_repository import EventRepository
+    from app.utils.notification import GmailSender, TelegramSender
 
     device_hash = hashlib.sha256(args.device_token.encode()).hexdigest()
     ai = args.ai == "on"
@@ -103,13 +106,29 @@ def main() -> None:
     CameraRepository.set_online = staticmethod(lambda camera_id, online: True)  # P1-2 is_online sync
     CameraRepository.get_state_of_camera = staticmethod(
         lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai and face})
-    NotificationAccountRepository.get_by_user_id = staticmethod(
-        lambda user_id: [{"type": "gmail", "value": "bench@example.invalid"}])
     RestrictedZoneRepository.get_by_camera_id = staticmethod(
         lambda camera_id: [] if args.no_zone else [dict(ZONE)])
     # Never send anything: succeed instantly so notifications_total{status="ok"} still moves.
-    Notification.send_email_image = lambda self, *a, **k: None
-    Notification.send_telegram_image = lambda self, *a, **k: None
+    for sender in (GmailSender, TelegramSender):
+        sender.configured = property(lambda self: True)
+        sender.send = lambda self, *a, **k: None
+    NotificationAccountRepository.get_by_user_id = staticmethod(
+        lambda user_id: [{"type": "gmail", "value": "bench@example.invalid"},
+                         {"type": "telegram", "value": "100000001"}])
+
+    events = {}
+
+    def _insert(row):
+        events[row["id"]] = row
+        print(f"[offline-server] event {row['id'][:8]} zones={row['zone_names']} "
+              f"identity={row['identity_name']} track={row['track_id']} snapshot={row['snapshot_path']}", flush=True)
+
+    def _update(event_id, status):
+        print(f"[offline-server] event {event_id[:8]} notify_status="
+              f"{ {c: s['status'] for c, s in status.items()} }", flush=True)
+
+    EventRepository.insert = staticmethod(_insert)
+    EventRepository.update_notify_status = staticmethod(_update)
 
     import uvicorn
     import app.main  # noqa: F401  (builds the singletons after the stubs are in place)

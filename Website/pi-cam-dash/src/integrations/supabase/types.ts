@@ -94,6 +94,62 @@ export type Database = {
           }
         ];
       };
+      events: {
+        Row: {
+          camera_id: string;
+          created_at: string;
+          id: string;
+          identity_name: string | null;
+          identity_score: number | null;
+          notify_status: Json;
+          snapshot_path: string | null;
+          started_at: string;
+          track_id: number | null;
+          type: string;
+          user_id: string;
+          zone_ids: string[];
+          zone_names: string[];
+        };
+        Insert: {
+          camera_id: string;
+          created_at?: string;
+          id?: string;
+          identity_name?: string | null;
+          identity_score?: number | null;
+          notify_status?: Json;
+          snapshot_path?: string | null;
+          started_at: string;
+          track_id?: number | null;
+          type?: string;
+          user_id: string;
+          zone_ids?: string[];
+          zone_names?: string[];
+        };
+        Update: {
+          camera_id?: string;
+          created_at?: string;
+          id?: string;
+          identity_name?: string | null;
+          identity_score?: number | null;
+          notify_status?: Json;
+          snapshot_path?: string | null;
+          started_at?: string;
+          track_id?: number | null;
+          type?: string;
+          user_id?: string;
+          zone_ids?: string[];
+          zone_names?: string[];
+        };
+        Relationships: [
+          {
+            foreignKeyName: "events_camera_id_fkey";
+            columns: ["camera_id"];
+            isOneToOne: false;
+            referencedRelation: "cameras";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
       images: {
         Row: {
           camera_id: string;

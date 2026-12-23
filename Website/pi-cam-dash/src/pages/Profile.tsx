@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { apiPost } from "@/lib/api";
+import { refreshNotificationAccounts } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -189,6 +189,20 @@ const Profile = () => {
     }
   };
 
+  /** Best effort after an edit: without it the server picks the change up within ~60 s anyway. */
+  const refreshServersQuietly = async () => {
+    if (!user?.id) return;
+    try {
+      const { data: cameras } = await supabase
+        .from("cameras")
+        .select("id, stream_url")
+        .eq("user_id", user.id);
+      if (cameras?.length) await refreshNotificationAccounts(cameras);
+    } catch (error) {
+      console.warn("Could not refresh notification accounts on the server:", error);
+    }
+  };
+
   const handleAddNotificationAccount = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -222,6 +236,7 @@ const Profile = () => {
       setNotificationType("");
       setNotificationValue("");
       fetchNotificationAccounts();
+      refreshServersQuietly();
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -248,6 +263,7 @@ const Profile = () => {
       });
 
       fetchNotificationAccounts();
+      refreshServersQuietly();
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -299,6 +315,7 @@ const Profile = () => {
       setEditNotificationType("");
       setEditNotificationValue("");
       fetchNotificationAccounts();
+      refreshServersQuietly();
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -370,31 +387,12 @@ const Profile = () => {
         return;
       }
 
-      // Group notification accounts by type
-      const groupedAccounts: Record<string, string> = {};
-      notificationAccounts.forEach((account) => {
-        if (!groupedAccounts[account.type]) {
-          groupedAccounts[account.type] = account.value;
-        } else {
-          groupedAccounts[account.type] += `,${account.value}`;
-        }
-      });
-
-      // Send to each camera
-      const promises = cameras.map(async (camera) => {
-        // NOTE: /update_noti_accounts does not exist on the server yet (REVIEW BUG-4).
-        try {
-          return await apiPost(camera, "/update_noti_accounts", groupedAccounts);
-        } catch {
-          throw new Error(`Failed to update camera: ${camera.stream_url}`);
-        }
-      });
-
-      await Promise.all(promises);
+      // The server caches accounts per user; this makes the change apply at once on every server.
+      const servers = await refreshNotificationAccounts(cameras);
 
       toast({
         title: "Thành công!",
-        description: `Đã cập nhật tài khoản thông báo cho ${cameras.length} camera`,
+        description: `Đã áp dụng tài khoản thông báo trên ${servers} server`,
       });
     } catch (error: any) {
       console.error("Error syncing notification accounts:", error);

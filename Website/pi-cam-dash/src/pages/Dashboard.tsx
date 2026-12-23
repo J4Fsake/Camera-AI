@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/collapsible";
 import type { User } from "@supabase/supabase-js";
 import { ChatButton } from "@/components/ChatButton";
+import { RecentEvents } from "@/components/RecentEvents";
 
 interface Camera {
   id: string;
@@ -557,6 +558,12 @@ const Dashboard = () => {
               </Card>
             ))}
           </div>
+        )}
+
+        {cameras.length > 0 && (
+          <RecentEvents
+            cameraNames={Object.fromEntries(cameras.map((c) => [c.id, c.name]))}
+          />
         )}
       </main>
 

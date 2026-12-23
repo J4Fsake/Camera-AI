@@ -22,19 +22,17 @@ from app.ai.recognizers.face_gallery import FaceGallery
 from app.ai.detectors.yolo_detector import Yolo_Detect
 from app.ai.trackers.bytetrack_tracker import ByteTrackTracker
 
-from app.services.face_worker import FaceJob, IdentityPolicy, TrackIdentity, get_face_worker
-from app.services.file_service import FileLoader
+from app.services.event_sink import EventDeduper, IntrusionEvent, LocalEventSink, publish_event, utc_from_timestamp
+from app.services.face_worker import UNKNOWN, FaceJob, IdentityPolicy, TrackIdentity, get_face_worker
 from app.services.intrusion_service import IntrusionManager
-from app.services.notification_service import NotificationService
 
 from app.database.repositories.camera_repository import CameraRepository
-from app.database.repositories.notification_account_repository import NotificationAccountRepository
 
 logger = logging.getLogger(__name__)
 
 
 class StreamRecorder:
-    """One camera: ingest queue → worker thread (decode, AI, record, MJPEG) + event thread.
+    """One camera: ingest queue → worker thread (decode, AI, record, MJPEG) + event sink thread.
 
     Created by ``CameraManager.get_or_create`` (camera websocket only). Lifecycle (``self.lifecycle``):
     ACTIVE while frames arrive; ``mark_idle`` (disconnect / idle timeout) finalizes the open segment;
@@ -66,7 +64,10 @@ class StreamRecorder:
         self.tracker = ByteTrackTracker(
             lost_track_buffer=max(1, round(2.0 * fixed_fps / self.frame_skip)),
         )
-        self.intrusion_mgr = IntrusionManager(hold_seconds=2.0)
+        self.intrusion_mgr = IntrusionManager(hold_seconds=settings.intrusion_hold_seconds,
+                                              anchor=settings.intrusion_anchor)
+        # Same (camera, zone, identity) → one event per cooldown, whatever the track ids.
+        self.event_deduper = EventDeduper(settings.event_cooldown_seconds)
         self.drawer = FrameDrawer()
 
         # -----------------------------
@@ -105,8 +106,6 @@ class StreamRecorder:
         # Queues
         # -----------------------------
         self.in_queue = Queue(maxsize=2)
-        self.event_queue = Queue(maxsize=50)
-        EVENT_QUEUE_DEPTH.labels(camera_id).set_function(self.event_queue.qsize)
 
         # -----------------------------
         # Recording config
@@ -137,14 +136,15 @@ class StreamRecorder:
         MJPEG_VIEWERS.labels(camera_id).set_function(lambda: self.hub.viewer_count)
 
         # Last: it starts a thread of its own, which would leak if a model above failed to load.
-        self.noti_accounts = NotificationAccountRepository.get_by_user_id(self.user_id)
-        self.notification_service = NotificationService(self.noti_accounts)
+        # Snapshot → events row → notifications (retries) run on the sink's thread, never here.
+        self.event_sink = LocalEventSink(camera_id)
+        EVENT_QUEUE_DEPTH.labels(camera_id).set_function(self.event_sink.queue_depth)
 
         short = camera_id[:8]
         self._threads = [
             threading.Thread(target=self._worker_loop, name=f"recorder-{short}", daemon=True),
-            threading.Thread(target=self._event_worker, name=f"events-{short}", daemon=True),
         ]
+        self.event_sink.start()
         for t in self._threads:
             t.start()
 
@@ -247,6 +247,7 @@ class StreamRecorder:
                 tracked = []
                 self.tracker.reset()
                 self._reset_face_state()  # track ids restart after a tracker reset
+                self.intrusion_mgr.reset()   # ids restart from 1 (BUG-16)
 
             try:
                 item = self.in_queue.get(timeout=0.5)
@@ -282,6 +283,7 @@ class StreamRecorder:
                 if tracked:  # detection was switched off: forget stale tracks
                     tracked = []
                     self.tracker.reset()
+                    self.intrusion_mgr.reset()   # ids restart from 1 (BUG-16)
 
                 with stage_timer("draw"):
                     self.drawer.draw_fps(frame, self.avg_fps)
@@ -324,11 +326,7 @@ class StreamRecorder:
                 # -----------------------------
                 events = self.intrusion_mgr.process(tracked, self.polygons) if is_detect_frame else []
                 for e in events:
-                    tid = e["track_id"]
-                    with self._face_lock:
-                        e["identity"] = self.face_policy.identity(self._face_tracks.get(tid))
-                    e["frame"] = frame.copy()
-                    self.event_queue.put(e)
+                    self._emit_intrusion(e, frame)
 
                 # -----------------------------
                 # Face recognition (async, never waits) + draw
@@ -416,35 +414,30 @@ class StreamRecorder:
             self._face_tracks.clear()
 
     # ==============================================================
-    # EVENT WORKER
+    # EVENTS
     # ==============================================================
-    def _event_worker(self):
-        while self.is_running:
-            if not self.person_detection_enabled:
-                time.sleep(0.2)
-                continue
-
-            try:
-                e = self.event_queue.get(timeout=0.5)
-            except Empty:
-                continue
-
-            identity = e.get("identity", {})
-            name = identity.get("name", "Unknown")
-            zones = ", ".join(e["zones"])
-
-            image_path = FileLoader.save_image(e["frame"], self.camera_id)
-
-            msg = (
-                f"Người lạ xâm nhập vào zone: {zones}"
-                if name == "Unknown"
-                else f"{name} đã đi vào zone: {zones}"
-            )
-
-            self.notification_service.intrusion_warning(
-                msg, image_path,
-                key=f'{self.camera_id}:{e["track_id"]}'
-            )
+    def _emit_intrusion(self, e: dict, frame):
+        """Hand an IntrusionManager event to the sink. Non-blocking: dedupe + ``put_nowait`` (BUG-6)."""
+        with self._face_lock:
+            identity = self.face_policy.identity(self._face_tracks.get(e["track_id"]))
+        name = identity.get("name")
+        known = bool(name) and name != UNKNOWN
+        detected = time.time()
+        event = IntrusionEvent(
+            camera_id=self.camera_id,
+            user_id=self.user_id,
+            track_id=e["track_id"],
+            zone_ids=list(e.get("zone_ids") or [None] * len(e["zones"])),
+            zone_names=list(e["zones"]),
+            identity_name=name if known else None,
+            identity_score=float(identity.get("score") or 0.0) if known else 0.0,
+            started_at=utc_from_timestamp(e.get("entered_at") or detected - e.get("duration", 0.0)),
+            detected_at=utc_from_timestamp(detected),
+            bbox=e.get("bbox"),
+        )
+        # The frame is copied only if the event passes dedupe: `frame` is drawn on later in this loop,
+        # the snapshot must be the raw frame.
+        publish_event(event, self.event_deduper, self.event_sink, frame=frame)
 
     # ==============================================================
     # Zones & embeddings (GIỮ NGUYÊN)
@@ -647,7 +640,7 @@ class StreamRecorder:
             return
         self.is_running = False
         self.hub.close()
-        self.notification_service.stop()
+        self.event_sink.request_stop()   # also interrupts a notification retry backoff
         try:
             self.in_queue.put_nowait(None)   # wake the worker now instead of after its 0.5 s timeout
         except Full:
@@ -660,7 +653,10 @@ class StreamRecorder:
         for t in self._threads:
             if t is not threading.current_thread():
                 t.join(max(0.0, deadline - time.monotonic()))
+        sink_done = self.event_sink.join(max(0.0, deadline - time.monotonic()))
         alive = [t.name for t in self._threads if t.is_alive()]
+        if not sink_done:
+            alive.append(f"events-{self.camera_id[:8]}")
         if alive:
             logger.warning("Camera %s: threads still running after %.1f s: %s", self.camera_id, timeout, alive)
         return not alive

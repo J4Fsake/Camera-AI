@@ -404,7 +404,7 @@ def test_route_inventory():
         "/images/delete", "/known_faces/albums", "/known_faces/images/{camera_id}/{album_name}",
         "/known_faces/upload", "/known_faces/delete", "/update_zone",
         "/cameras/{camera_id}/features/face-recognition", "/cameras/{camera_id}/features/person-detection",
-        "/cameras/{camera_id}/status",
+        "/cameras/{camera_id}/status", "/notification-accounts/refresh",
     }
 
 
@@ -417,7 +417,11 @@ def test_every_route_requires_auth(app_client, path, method):
     assert app.state.camera_manager.recorders == {}
 
 
-@pytest.mark.parametrize("path,method", API_ROUTES)
+# Routes that act on the caller's own data only (no camera): nothing to forbid beyond a valid JWT.
+USER_SCOPED_PATHS = {"/notification-accounts/refresh"}
+
+
+@pytest.mark.parametrize("path,method", [r for r in API_ROUTES if r[0] not in USER_SCOPED_PATHS])
 def test_every_route_forbids_non_owner(app_client, path, method):
     app, client = app_client
     url, kwargs = _request_kwargs(path, method, as_user=USER_B)
