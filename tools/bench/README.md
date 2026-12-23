@@ -10,6 +10,8 @@ Results go into `docs/BENCHMARKS.md`.
 | `sim_viewers.py` | M MJPEG viewers of one camera: raw fps, unique fps, Mbit/s and end-to-end latency (from the burned-in timestamp). |
 | `face_eval.py` | Offline face-recognition evaluation on LFW (FAR/FRR, ROC, gallery strategies, quality filter, 2-of-3 voting); writes `docs/img/face_*.png`. See `docs/BENCHMARKS.md`, "Face recognition". |
 | `run_bench.py` | Runs scenario S1–S4 end to end and prints one markdown row for `docs/BENCHMARKS.md`. |
+| `run_worker_offline.py` | P2-2: starts the AI worker (`python -m app.worker`) with the same stubs (`offline_stubs.py`); needs MediaMTX (auth hook served by the offline server) and Redis. |
+| `worker_bench.py` | P2-2: worker FPS / detect / frame → XADD latency from its `/metrics`, consumer-side age via `XREAD`, CPU/RSS of `--worker-pid`; `--zone-test N` times zone edits (`run_server_offline.py --zones-file F --redis-url …` + worker with the same `--zones-file`). |
 
 ## Setup
 

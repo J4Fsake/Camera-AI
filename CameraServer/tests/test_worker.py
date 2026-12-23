@@ -705,15 +705,17 @@ def test_rtsp_source_latest_frame_pts_to_wallclock_and_reconnect():
             return OpenAfterFrames([FakeAvFrame(5.0, 1), FakeAvFrame(5.1, 2), FakeAvFrame(5.2, 3)])
         raise OSError("connection refused")              # MediaMTX not ready / gone
 
-    src = RtspFrameSource(CAM, "rtsp://u:secret@m:8554/cam/x", opener=opener, clock=lambda: 1000.0,
+    # arrivals of pts 5.0 / 5.1 / 5.2: the first one 0.4 s late (probing), then on time
+    arrivals = iter([1000.9, 1000.6, 1000.7])
+    src = RtspFrameSource(CAM, "rtsp://u:secret@m:8554/cam/x", opener=opener, clock=lambda: next(arrivals, 2000.0),
                           backoff_initial=0.01, backoff_max=0.02, read_timeout=1.0)
     src.start()
     try:
         assert wait_for(lambda: src._seq == 3)
         assert opened[0][1]["rtsp_transport"] == "tcp" and opened[0][2] == (10.0, 1.0)
         sf = src.read(1.0)
-        # newest frame; PTS mapped onto the wall clock with the anchor of the connection's first frame
-        assert int(sf.frame[0, 0, 0]) == 3 and sf.ts == pytest.approx(1000.2)
+        # newest frame; PTS mapped with the least-delayed arrival (not the late first one): never in the future
+        assert int(sf.frame[0, 0, 0]) == 3 and sf.ts == pytest.approx(1000.7)
         assert src.connected and src.connections == 1
         release.set()                                     # stream ends → reconnect attempts with backoff
         assert wait_for(lambda: len(opened) >= 4 and not src.connected)

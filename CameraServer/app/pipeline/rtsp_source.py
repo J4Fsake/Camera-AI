@@ -5,10 +5,12 @@ only the newest one; the pipeline thread takes it with ``read`` and converts it 
 pipeline never takes are never converted). Frames replaced before being taken are counted as
 ``camera_frames_dropped_total{stage="source_replaced"}``.
 
-Timestamps: the frame's PTS (``frame.time``, seconds) is mapped to wall time with an anchor taken at
-the first frame of each connection (``ts = anchor + pts``), so intervals follow the camera's clock;
-when the mapped time drifts more than ``max_drift`` from the local clock (PTS jump, publisher restart
-without a reconnect) the anchor is re-taken.
+Timestamps: the frame's PTS (``frame.time``, seconds) is mapped to wall time, ``ts = anchor + pts``, so
+intervals follow the camera's clock. ``anchor`` is the smallest ``arrival - pts`` seen on the connection:
+the first frames often arrive late (probing, buffered GOP), and anchoring on them would put later
+timestamps in the future; the minimum is the least-delayed frame, so ``ts <= arrival`` always. When a
+frame's offset exceeds the anchor by more than ``max_drift`` (PTS reset, publisher restart without a
+reconnect) the anchor is re-taken.
 
 Connection loss / end of stream / open failure → reconnect with exponential backoff
 (``backoff_initial`` doubling up to ``backoff_max``, reset once a connection delivered frames).
@@ -183,8 +185,9 @@ class RtspFrameSource(FrameSource):
                     if pts is None:
                         ts = now
                     else:
-                        if anchor is None or abs(anchor + pts - now) > self.max_drift:
-                            anchor = now - pts
+                        offset = now - pts
+                        if anchor is None or offset < anchor or offset - anchor > self.max_drift:
+                            anchor = offset
                         ts = anchor + pts
                     if not delivered:
                         delivered = True
