@@ -1,6 +1,8 @@
-# Local stack. Later phases add more services (e.g. Redis, workers) to this file.
-#   docker compose up --build            # api + mediamtx + prometheus (:9090) + grafana (:3000)
-#   docker compose up mediamtx api       # media server only (P2-1): cameras push RTSP to :8554
+# Local stack.
+#   docker compose up --build                  # api + mediamtx + redis + worker + prometheus (:9090) + grafana (:3000)
+#   docker compose up mediamtx redis api worker  # media_server pipeline (P2-2): cameras push RTSP to :8554,
+#                                                # the AI worker reads it and publishes to Redis
+# Set PIPELINE_MODE=media_server + MEDIAMTX_INTERNAL_PASSWORD in CameraServer/.env for that pipeline.
 # Compose-level variables (shell or a repo-root .env, git-ignored): MEDIAMTX_HOOK_SECRET (shared by
 # api and mediamtx), MEDIAMTX_RECORD_DELETE_AFTER (default 7d), GRAFANA_ADMIN_*.
 services:
@@ -24,8 +26,12 @@ services:
       LOG_FORMAT: json
       # Must equal the secret in mediamtx's MTX_AUTHHTTPADDRESS (empty = hook answers private IPs only).
       MEDIAMTX_HOOK_SECRET: ${MEDIAMTX_HOOK_SECRET:-}
+      # Control messages (zones / embeddings / feature flags) to the AI worker.
+      REDIS_URL: redis://redis:6379/0
     volumes:
       - ./CameraServer/storage:/app/storage
+    depends_on:
+      - redis
     restart: unless-stopped
     healthcheck:
       # /readyz also checks Supabase, which the compose health state should not depend on: use /healthz.
@@ -58,6 +64,55 @@ services:
       - api
     restart: unless-stopped
 
+  redis:
+    # Pinned. Streams detections:<camera_id> / events + pub/sub channel "control" (app/messaging/schemas.py).
+    # Port stays on the compose network. AOF on so the events stream survives a restart (P2-3 consumes it).
+    image: redis:8.10.2-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    # AI worker (P2-2): same image as the api, no FastAPI. Discovers online cameras through the MediaMTX
+    # API, reads them over RTSP, runs detection/tracking/zones/faces, publishes to Redis.
+    image: camera-ai-api
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - path: ./CameraServer/.env
+        required: false
+    environment:
+      RECORDINGS_PATH: /app/storage/recordings
+      SAVED_IMAGES_PATH: /app/storage/saved_images
+      KNOWN_FACES_PATH: /app/storage/known_faces
+      KNOWN_FACE_EMBEDDINGS_PATH: /app/storage/known_face_embeddings
+      YOLO_MODEL_PATH: /app/app/models/Yolo/best.onnx
+      LOG_FORMAT: json
+      REDIS_URL: redis://redis:6379/0
+      MEDIAMTX_API_URL: http://mediamtx:9997
+      MEDIAMTX_RTSP_URL: rtsp://mediamtx:8554
+      WORKER_METRICS_PORT: "9100"
+    volumes:
+      # Shared with the api: intrusion snapshots (saved_images) and face galleries (known_face_embeddings),
+      # see docs/adr/0002-shared-volume-for-snapshots.md.
+      - ./CameraServer/storage:/app/storage
+    depends_on:
+      - redis
+      - mediamtx
+      - api
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9100/healthz', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
   prometheus:
     image: prom/prometheus:v3.5.0
     ports:
@@ -72,6 +127,7 @@ services:
     depends_on:
       - api
       - mediamtx
+      - worker
     restart: unless-stopped
 
   grafana:
@@ -92,5 +148,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  redis-data:
   prometheus-data:
   grafana-data:

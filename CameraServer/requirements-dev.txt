@@ -5,3 +5,5 @@
 pytest==8.4.2
 ruff==0.14.0
 httpx==0.28.1
+# In-memory Redis for tests/test_worker.py (streams, pub/sub)
+fakeredis==2.42.0

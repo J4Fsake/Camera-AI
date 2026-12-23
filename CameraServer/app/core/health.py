@@ -42,9 +42,12 @@ def check_model_file() -> dict:
     return {"ok": settings.yolo_model_path.is_file()}
 
 
-def readiness(camera_manager) -> tuple[bool, dict]:
-    """Returns (ready, details). Models load lazily per camera, so ``recorders`` is informational."""
+def readiness(camera_manager, control_bus=None) -> tuple[bool, dict]:
+    """Returns (ready, details). Models load lazily per camera, so ``recorders`` is informational.
+    With ``REDIS_URL`` set, Redis must answer PING (control messages to the AI worker)."""
     checks = {"supabase": check_supabase(), "yolo_model_file": check_model_file()}
+    if control_bus is not None and getattr(control_bus, "enabled", False):
+        checks["redis"] = {"ok": control_bus.ping()}
     ids = camera_manager.all_camera_ids() if camera_manager is not None else []
     checks["recorders"] = {"ok": True, "count": len(ids)}
     return all(c["ok"] for c in checks.values()), checks

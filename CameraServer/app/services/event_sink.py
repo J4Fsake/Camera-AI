@@ -9,11 +9,14 @@ Flow (P1-7)::
                                           → NotificationService (retries) → notify_status
 
 ``EventSink`` is the seam for P2-3: a Redis Streams producer only has to implement ``emit`` (plus
-the lifecycle methods); dedupe stays on the producer side in ``publish_event``.
+the lifecycle methods); dedupe stays on the producer side in ``publish_event``. The AI worker (P2-2)
+uses ``app.messaging.redis_bus.StreamEventSink`` (snapshot → ``XADD events``) which, until P2-3, still
+forwards every event to a ``LocalEventSink`` for the DB row + notifications.
 """
 
 import abc
 import logging
+import os
 import queue
 import threading
 import time
@@ -199,6 +202,7 @@ class LocalEventSink(EventSink):
             from app.services.file_service import FileLoader
 
             snapshot_writer = FileLoader.save_snapshot
+        self.snapshot_root = snapshot_root
         self.notifier = notifier_factory(stop_event=self._stop)
         self.accounts = accounts
         self.repository = repository
@@ -268,6 +272,12 @@ class LocalEventSink(EventSink):
                 except Exception as exc:
                     logger.error("Snapshot not saved: %s", exc)
                 event.frame = None   # free the frame early
+            elif event.snapshot_path:
+                # Saved upstream (AI worker's StreamEventSink, P2-2): attach the file if it is there.
+                root = self.snapshot_root
+                if root is None:
+                    from app.core.config import SAVED_IMAGES_PATH as root
+                image_path = snapshot_abspath(root, event.snapshot_path)
 
             stored = True
             try:
@@ -288,6 +298,15 @@ class LocalEventSink(EventSink):
                     self.repository.update_notify_status(event.id, event.notify_status)
                 except Exception as exc:
                     logger.warning("notify_status not stored: %s", _short(exc))
+
+
+def snapshot_abspath(root: str, relative: Optional[str]) -> Optional[str]:
+    """Absolute path of a snapshot stored as ``relative`` (forward slashes) under ``root``, or None
+    if there is no such file."""
+    if not relative:
+        return None
+    path = os.path.join(root, *relative.split("/"))
+    return path if os.path.isfile(path) else None
 
 
 def _short(exc: Exception) -> str:

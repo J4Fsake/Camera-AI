@@ -24,6 +24,7 @@ from app.services.face_recognition_service import FaceRecognitionService  # noqa
 from app.services.face_worker import get_face_worker  # noqa: E402
 from app.services.notification_accounts import account_cache  # noqa: E402
 from app.ai.inference_engine import get_inference_engine  # noqa: E402
+from app.messaging.redis_bus import build_control_publisher  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ face_recognition_service = FaceRecognitionService(face_embedding_service)
 zone_service = RestrictedZoneService()
 camera_manager = CameraManager(zone_service, face_recognition_service, face_worker,
                                inference_engine=inference_engine)
+# Control messages to the AI worker (P2-2): zones / embeddings / feature flags changed. No-op without REDIS_URL.
+control_bus = build_control_publisher(settings)
 
 
 @asynccontextmanager
@@ -50,13 +53,16 @@ async def lifespan(app: FastAPI):
     app.state.face_embedding_service = face_embedding_service
     app.state.face_recognition_service = face_recognition_service
     app.state.notification_accounts = account_cache
+    app.state.control_bus = control_bus
     inference_engine.start()  # scheduler thread (re-opens the engine after a previous shutdown)
     camera_manager.start()   # recorder watchdog: idle timeout, eviction, cameras.is_online
     if settings.pipeline_mode == "media_server":
         if not settings.mediamtx_hook_secret:
             logger.warning("PIPELINE_MODE=media_server without MEDIAMTX_HOOK_SECRET: the MediaMTX auth hook "
                            "answers any caller on a private network")
-        logger.info("Camera server started (pipeline: media_server, MediaMTX records; API SegmentWriter off)")
+        logger.info("Camera server started (pipeline: media_server, MediaMTX records, AI in the worker process; "
+                    "camera websocket ingest off; control messages %s)",
+                    "on" if control_bus.enabled else "OFF (REDIS_URL not set)")
     else:
         logger.info("Camera server started (pipeline: legacy_ws, recordings: %s)", settings.recordings_path)
     yield
@@ -112,7 +118,8 @@ async def readyz(request: Request):
     """Readiness probe: Supabase reachable and the detector weights present (the shared detector loads with the first recorder)."""
     from starlette.concurrency import run_in_threadpool
 
-    ok, checks = await run_in_threadpool(readiness, getattr(request.app.state, "camera_manager", None))
+    ok, checks = await run_in_threadpool(readiness, getattr(request.app.state, "camera_manager", None),
+                                         getattr(request.app.state, "control_bus", None))
     return JSONResponse({"status": "ready" if ok else "not_ready", "checks": checks}, status_code=200 if ok else 503)
 
 

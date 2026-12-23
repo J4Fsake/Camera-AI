@@ -1,7 +1,9 @@
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, Request
 
+from app.api.control import publish_control
 from app.core.auth import camera_owner
+from app.messaging.schemas import features_changed
 
 
 router = APIRouter(tags=["Features"])
@@ -22,11 +24,12 @@ def change_state_of_face_recognition(
     recorder = request.app.state.camera_manager.get(camera_id)
     if recorder is not None:
         recorder.set_face_recognition(body.enabled)
+    workers = publish_control(request, features_changed(camera_id, face_recognition=body.enabled))
 
     return {
         "camera_id": camera_id,
         "face_recognition_enabled": body.enabled,
-        "live": recorder is not None,
+        "live": recorder is not None or workers > 0,
     }
 
 
@@ -39,9 +42,10 @@ def change_state_of_person_detection(
     recorder = request.app.state.camera_manager.get(camera_id)
     if recorder is not None:
         recorder.set_person_detection(body.enabled)
+    workers = publish_control(request, features_changed(camera_id, person_detection=body.enabled))
 
     return {
         "camera_id": camera_id,
         "person_detection_enabled": body.enabled,
-        "live": recorder is not None,
+        "live": recorder is not None or workers > 0,
     }

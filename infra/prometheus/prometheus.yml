@@ -22,11 +22,13 @@ scrape_configs:
     static_configs:
       - targets: ["mediamtx:9998"]
 
+  # P2-2: AI worker (python -m app.worker; /metrics on WORKER_METRICS_PORT, compose network only).
+  # Same METRICS_TOKEN rule as the api job.
+  - job_name: worker
+    static_configs:
+      - targets: ["worker:9100"]
+
   # ---- Enabled by later tasks (uncomment when the service exists in docker-compose.yml) ----
-  # P2-2: inference/face workers
-  # - job_name: worker
-  #   static_configs:
-  #     - targets: ["worker:9100"]
   # P2-3: event consumer
   # - job_name: event-consumer
   #   static_configs:

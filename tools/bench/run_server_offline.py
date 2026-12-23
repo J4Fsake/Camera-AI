@@ -19,12 +19,10 @@ The MediaMTX auth hook (P2-1) accepts the internal credential ``internal`` /
 """
 
 import argparse
-import hashlib
 import os
 import shutil
 import sys
 import tempfile
-import types
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -32,18 +30,11 @@ SERVER_DIR = REPO / "CameraServer"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bench_common import (  # noqa: E402
-    BENCH_USER_ID,
     DEFAULT_DEVICE_TOKEN,
     DEFAULT_JWT_SECRET,
     DEFAULT_MEDIAMTX_INTERNAL_PASSWORD,
-    DEFAULT_MEDIAMTX_INTERNAL_USER,
-    OFFLINE_SUPABASE_URL,
 )
-
-# Central band (normalised 0-1) down to the bottom edge: people in the middle trigger intrusion events
-# with either anchor (the default "foot" point of someone cut off by the frame edge is at y = 1.0).
-ZONE = {"id": "bench-zone", "name": "bench",
-        "polygon_points": [[0.25, 0.05], [0.75, 0.05], [0.75, 1.01], [0.25, 1.01]]}
+from offline_stubs import install_stubs, offline_env  # noqa: E402
 
 
 def main() -> None:
@@ -66,6 +57,9 @@ def main() -> None:
     ap.add_argument("--log-level", default="WARNING",
                     help="server log level (INFO shows recorder / model-load lines)")
     ap.add_argument("--no-zone", action="store_true", help="do not define a restricted zone")
+    ap.add_argument("--zones-file", default=None,
+                    help="JSON list of zone rows, re-read on every lookup (overrides the default zone)")
+    ap.add_argument("--redis-url", default=None, help="REDIS_URL: publish control messages to the AI worker")
     ap.add_argument("--data-dir", default=None, help="recordings / snapshots go here (default: temp dir)")
     args = ap.parse_args()
 
@@ -77,77 +71,17 @@ def main() -> None:
                 shutil.copytree(Path(args.gallery) / sub, data_dir / sub, dirs_exist_ok=True)
 
     # ---- environment: dummy Supabase, no senders, scratch storage ----
-    env = {
-        "SUPABASE_URL": OFFLINE_SUPABASE_URL, "SUPABASE_KEY": "offline",
-        "VITE_SUPABASE_URL": OFFLINE_SUPABASE_URL, "VITE_SUPABASE_PUBLISHABLE_KEY": "offline",
-        "SUPABASE_SERVICE_ROLE_KEY": "", "SUPABASE_JWT_SECRET": args.jwt_secret,
-        "SUPABASE_JWT_ISSUER": "", "SUPABASE_JWKS_URL": "", "STREAM_TOKEN_SECRET": "",
-        "GMAIL_USER": "", "GMAIL_APP_PASSWORD": "", "TELEGRAM_BOT_TOKEN": "",
-        "gmail": "", "app_password": "", "telegram_bot_token": "",
-        "METRICS_TOKEN": "", "LOG_LEVEL": args.log_level.upper(),
-        "PIPELINE_MODE": args.pipeline_mode, "MEDIAMTX_HOOK_SECRET": args.mediamtx_hook_secret,
-        "MEDIAMTX_INTERNAL_USER": DEFAULT_MEDIAMTX_INTERNAL_USER,
-        "MEDIAMTX_INTERNAL_PASSWORD": args.mediamtx_internal_password,
-        "RECORDINGS_PATH": str(data_dir / "recordings"),
-        "SAVED_IMAGES_PATH": str(data_dir / "saved_images"),
-        "KNOWN_FACES_PATH": str(data_dir / "known_faces"),
-        "KNOWN_FACE_EMBEDDINGS_PATH": str(data_dir / "known_face_embeddings"),
-    }
-    os.environ.update(env)
+    os.environ.update(offline_env(
+        data_dir, jwt_secret=args.jwt_secret, log_level=args.log_level, pipeline_mode=args.pipeline_mode,
+        hook_secret=args.mediamtx_hook_secret, internal_password=args.mediamtx_internal_password))
+    os.environ["REDIS_URL"] = args.redis_url or ""   # never a Redis from a real .env
     os.chdir(SERVER_DIR)
     sys.path.insert(0, str(SERVER_DIR))
 
-    # ---- fake Supabase client ----
-    class _NoSupabase:
-        def __getattr__(self, name):
-            raise RuntimeError("Supabase is stubbed out in the offline benchmark server")
-
-    fake = types.ModuleType("app.database.supabase_client")
-    fake.supabase = _NoSupabase()
-    sys.modules["app.database.supabase_client"] = fake
-
-    from app.database.repositories.camera_repository import CameraRepository
-    from app.database.repositories.notification_account_repository import NotificationAccountRepository
-    from app.database.repositories.restricted_zone_repository import RestrictedZoneRepository
-    from app.database.repositories.user_role_repository import UserRoleRepository
-    from app.database.repositories.event_repository import EventRepository
-    from app.utils.notification import GmailSender, TelegramSender
-
-    device_hash = hashlib.sha256(args.device_token.encode()).hexdigest()
     ai = args.ai == "on"
     face = ai if args.face is None else args.face == "on"
-
-    CameraRepository.get_owner_id = staticmethod(lambda camera_id: BENCH_USER_ID)
-    CameraRepository.get_device_token_hash = staticmethod(lambda camera_id: device_hash)
-    CameraRepository.set_device_token_hash = staticmethod(lambda camera_id, token_hash: True)
-    UserRoleRepository.is_admin = staticmethod(lambda user_id: False)
-    CameraRepository.get_user_id = staticmethod(lambda camera_id: BENCH_USER_ID)
-    CameraRepository.set_online = staticmethod(lambda camera_id, online: True)  # P1-2 is_online sync
-    CameraRepository.get_state_of_camera = staticmethod(
-        lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai and face})
-    RestrictedZoneRepository.get_by_camera_id = staticmethod(
-        lambda camera_id: [] if args.no_zone else [dict(ZONE)])
-    # Never send anything: succeed instantly so notifications_total{status="ok"} still moves.
-    for sender in (GmailSender, TelegramSender):
-        sender.configured = property(lambda self: True)
-        sender.send = lambda self, *a, **k: None
-    NotificationAccountRepository.get_by_user_id = staticmethod(
-        lambda user_id: [{"type": "gmail", "value": "bench@example.invalid"},
-                         {"type": "telegram", "value": "100000001"}])
-
-    events = {}
-
-    def _insert(row):
-        events[row["id"]] = row
-        print(f"[offline-server] event {row['id'][:8]} zones={row['zone_names']} "
-              f"identity={row['identity_name']} track={row['track_id']} snapshot={row['snapshot_path']}", flush=True)
-
-    def _update(event_id, status):
-        print(f"[offline-server] event {event_id[:8]} notify_status="
-              f"{ {c: s['status'] for c, s in status.items()} }", flush=True)
-
-    EventRepository.insert = staticmethod(_insert)
-    EventRepository.update_notify_status = staticmethod(_update)
+    install_stubs(device_token=args.device_token, ai=ai, face=face, no_zone=args.no_zone,
+                  zones_file=args.zones_file)
 
     import uvicorn
     import app.main  # noqa: F401  (builds the singletons after the stubs are in place)

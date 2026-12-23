@@ -12,7 +12,9 @@ from fastapi import APIRouter, Depends, Request, HTTPException, UploadFile, File
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from app.api.control import publish_control
 from app.core.auth import CameraGuard, camera_guard, camera_owner
+from app.messaging.schemas import embeddings_updated
 
 
 from app.services.file_service import FileLoader
@@ -305,3 +307,5 @@ def update_known_faces(request: Request, camera_id: str, person_name: str):
     recorder = camera_manager.get(camera_id)  # offline camera: the cache is read on recorder creation
     if recorder is not None:
         recorder.update_embeddings()
+    # AI worker (media_server mode): reloads the camera's .npy files from the shared volume.
+    publish_control(request, embeddings_updated(camera_id))

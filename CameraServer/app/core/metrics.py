@@ -18,12 +18,15 @@ _STAGE_BUCKETS = (
 
 # ---- Ingest ----
 FRAMES_RECEIVED = Counter(
-    "camera_frames_received_total", "JPEG frames received from the camera websocket", ["camera"]
+    "camera_frames_received_total",
+    "Frames received from the camera (API: JPEG over the websocket; AI worker: frames decoded from RTSP)",
+    ["camera"],
 )
 FRAMES_DROPPED = Counter(
     "camera_frames_dropped_total",
     "Frames discarded before reaching the output "
-    "(stage: decode, ingest_queue, worker_drain, idle, record_queue, record_error)",
+    "(stage: decode, ingest_queue, worker_drain, idle, record_queue, record_error, "
+    "source_replaced = RTSP frame overwritten by a newer one before the AI worker took it)",
     ["camera", "stage"],
 )
 FRAMES_PROCESSED = Counter(
@@ -71,7 +74,8 @@ MJPEG_BYTES_SENT = Counter("mjpeg_bytes_sent_total", "MJPEG bytes yielded to vie
 # ---- Events / notifications ----
 EVENT_QUEUE_DEPTH = Gauge("event_queue_depth", "Pending intrusion events", ["camera"])
 # status: created (accepted by the event sink), deduped (same camera/zone/identity within the cooldown),
-# db_error (row could not be written; the notification is still sent)
+# db_error (row could not be written; the notification is still sent),
+# stream_error (AI worker: XADD events failed after its retries; the local delivery still runs until P2-3)
 EVENTS = Counter("events_total", "Intrusion events by outcome", ["status"])
 EVENTS_DROPPED = Counter(
     "events_dropped_total", "Intrusion events lost because the event queue was full (or the recorder stopped)",
@@ -83,6 +87,37 @@ NOTIFICATIONS = Counter(
     "error = failed after all retries, retry = one failed attempt that will be retried, "
     "skipped = channel not configured / not supported)",
     ["channel", "status"],
+)
+
+# ---- AI worker process (app.worker, P2-2): Redis Streams + MediaMTX discovery ----
+REDIS_PUBLISHED = Counter(
+    "redis_published_total", "Entries added to a Redis stream (stream: detections | events)", ["stream"]
+)
+REDIS_PUBLISH_ERRORS = Counter(
+    "redis_publish_errors_total",
+    "Redis stream entries that could not be added (stream: detections | events; detections are dropped)",
+    ["stream"],
+)
+REDIS_PUBLISH_DROPPED = Counter(
+    "redis_publish_dropped_total", "Detection entries dropped because the publisher buffer was full",
+)
+CONTROL_MESSAGES = Counter(
+    "control_messages_total",
+    "Control messages (type: zones_updated | embeddings_updated | features_changed | invalid; "
+    "role: sent by the API | applied by the worker)",
+    ["type", "role"],
+)
+WORKER_PIPELINES = Gauge("worker_pipelines", "Camera pipelines running in the AI worker")
+WORKER_ONLINE_CAMERAS = Gauge("worker_online_cameras", "Camera paths MediaMTX reports ready (last discovery)")
+DISCOVERY_ERRORS = Counter("worker_discovery_errors_total", "Failed MediaMTX /v3/paths/list calls")
+RTSP_RECONNECTS = Counter(
+    "rtsp_reconnects_total", "RTSP (re)connection attempts of the AI worker after a failure or end of stream",
+    ["camera"],
+)
+# Frame timestamp (PTS mapped to wall time) → detections entry handed to Redis.
+DETECTION_LATENCY = Histogram(
+    "detection_latency_seconds", "Frame timestamp to detections entry published (AI worker)",
+    buckets=_STAGE_BUCKETS,
 )
 
 
