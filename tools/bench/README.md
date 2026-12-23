@@ -12,6 +12,7 @@ Results go into `docs/BENCHMARKS.md`.
 | `run_bench.py` | Runs scenario S1–S4 end to end and prints one markdown row for `docs/BENCHMARKS.md`. |
 | `run_worker_offline.py` | P2-2: starts the AI worker (`python -m app.worker`) with the same stubs (`offline_stubs.py`); needs MediaMTX (auth hook served by the offline server) and Redis. |
 | `worker_bench.py` | P2-2: worker FPS / detect / frame → XADD latency from its `/metrics`, consumer-side age via `XREAD`, CPU/RSS of `--worker-pid`; `--zone-test N` times zone edits (`run_server_offline.py --zones-file F --redis-url …` + worker with the same `--zones-file`). |
+| `live_latency.mjs` | P2-4: glass-to-glass latency of the website's live view (WebRTC / LL-HLS / MJPEG) in headless Edge/Chrome with N viewers, overlay messages per viewer, `docker stats` CPU of the server containers. Node: `npm ci` in this folder (playwright-core only, uses the installed browser). |
 | `run_consumer_offline.py` | P2-3: starts the event consumer (`python -m app.event_consumer`) with Supabase replaced by a SQLite file (same idempotency keys as the migrations) and stub senders that append one JSON line per send to `<sends>-<pid>.jsonl`; `--fail-telegram` (always HTTP 401), `--no-log-table` (migration missing). Nothing is sent. |
 | `consumer_e2e.py` | P2-3: publishes synthetic events to `events`, hard-kills (`--kill N`) / SIGTERMs (`--stop N`, compose backend) the consumer mid-stream, waits until nothing is pending, then counts sends per (event, channel, recipient): lost events, duplicates, DLQ entries. `--backend host` (subprocesses, `--consumers N`) or `compose` (the `event-consumer` service with an override running `run_consumer_offline.py`). |
 | `model_bench.py` | Detector runtimes (ORT, OpenVINO FP32/INT8, TFLite, Ultralytics) on ~500 real frames: latency p50/p95 at batch 1/4/8, throughput, accuracy proxy vs the status-quo model (P3-1, `docs/BENCHMARKS.md` "Detector runtime"). `--only ov-fp32,ort-dyn --rounds 1` for a quick run. |
@@ -102,6 +103,29 @@ with the encoder settings of `Clients/camera_rtsp.py`; `mbit_s` is the encoded H
 a `tee` copy on ffmpeg's stdout), directly comparable to the JPEG bytes of the WS mode. A 401 from
 MediaMTX stops that camera (`auth_failed` in the stats). The offline server's hook accepts the device
 token `bench-device-token` and the internal credential `internal` / `bench-mediamtx-internal-password`.
+
+## Live view latency in a browser (P2-4)
+
+```bash
+# 1. a media_server stack (MediaMTX + Redis + api + worker) and a stamped RTSP camera:
+python tools/bench/sim_cameras.py --mode rtsp --n 1 --video v.mp4 --server rtsp://127.0.0.1:8554
+# 2. the dev-only harness page (renders the real LiveVideo; not part of `vite build`); the API's
+#    CORS_ORIGINS must contain its origin (http://127.0.0.1:28080):
+cd Website/pi-cam-dash && npx vite --port 28080 --host 127.0.0.1
+# 3. N viewers, one browser context each (separate users, own connection pool):
+cd tools/bench && npm ci
+node live_latency.mjs --page http://127.0.0.1:28080/bench/live.html --server http://127.0.0.1:8000 \
+    --viewers 10 --warmup 10 --duration 30 [--only webrtc|hls|mjpeg] [--overlay 0] \
+    [--containers <api>,<mediamtx>,<worker>] [--out result.json]
+```
+
+For every presented frame (`requestVideoFrameCallback` → `expectedDisplayTime`; the MJPEG `<img>` is sampled
+per `requestAnimationFrame`) the page reads the 32-block stamp `sim_cameras.py` burns in just before encoding
+and records *presented − stamp* (same machine clock). Stamps that jump > 2 s re-anchor without being counted
+(reconnects, a corrupted block). The user JWT is minted locally with the offline server's bench secret
+(`--jwt-secret`, `--jwt-issuer`). For MJPEG point `--server` at an API in `legacy_ws` mode fed by
+`sim_cameras.py --mode ws`. Browsers allow 6 HTTP/1.1 connections per host and profile, which is why each
+viewer gets its own context.
 
 ## Against a real server
 
