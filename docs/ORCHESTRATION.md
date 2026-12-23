@@ -70,19 +70,23 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 
 | Task | Model/effort | Branch | PR | State | Notes |
 |---|---|---|---|---|---|
-| P0-2 | opus/high | task/P0-2 | #2 | MERGED | wave 1; cleaned up. New OPS-6 (no H.264 in Linux OpenCV) |
-| P0-3 | opus/medium | task/P0-3 | #4 | MERGED | wave 2; cleaned up. New BUG-13, BUG-14 |
-| P0-6 | sonnet/high | task/P0-6 | #5 | MERGED | wave 2; cleaned up. Baseline in BENCHMARKS.md. New PERF-8, OPS-7 |
-| P1-1 | opus/high | task/P1-1 | #9 | MERGED | wave 3; cleaned up. S2 CPU 102%→6% |
-| P1-2 | opus/high | task/P1-2 | — | RUNNING | wave 4 |
-| P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4; cleaned up. Merged before PR CI finished; main CI verified green afterwards |
-| P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3; cleaned up. S3 11.4→14.2 fps. New BUG-16 |
-| P1-4 | opus/high | task/P1-4 | #12 | MERGED | wave 4; cleaned up. Gallery-swap stall 700→~200 ms. New OPS-9 (set PYTHONUTF8=1) |
+| P0-2 | opus/high | task/P0-2 | #2 | MERGED | wave 1. New OPS-6 (no H.264 in Linux OpenCV) |
+| P0-3 | opus/medium | task/P0-3 | #4 | MERGED | wave 2. New BUG-13, BUG-14 |
+| P0-4 | opus/high | task/P0-4 | #6 | MERGED | wave 3. USER STEPS: apply 2 migrations, new .env keys (see PR #6). New SEC-9, BUG-15, OPS-8 |
+| P0-5 | sonnet/high | task/P0-5 | #8 | MERGED | wave 4. USER STEPS: deploy admin-users function (see PR #8) |
+| P0-6 | sonnet/high | task/P0-6 | #5 | MERGED | wave 2. Baseline in BENCHMARKS.md. New PERF-8, OPS-7 |
+| P1-1 | opus/high | task/P1-1 | #9 | MERGED | wave 3. S2 CPU 102%→6% |
+| P1-2 | opus/high | task/P1-2 | #11 | MERGED | wave 4. BUG-15 fixed too. New BUG-17 |
+| P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3. S3 11.4→14.2 fps. New BUG-16 |
+| P1-4 | opus/high | task/P1-4 | #12 | MERGED | wave 4. Gallery-swap stall 700→~200 ms. New OPS-9 (set PYTHONUTF8=1) |
 | P1-5 | opus/high | task/P1-5 | — | RUNNING | wave 5 |
-| P0-4 | opus/high | task/P0-4 | #6 | MERGED | wave 3; cleaned up. USER STEPS: apply 2 migrations, new .env keys (see PR #6). New SEC-9, BUG-15, OPS-8 |
-| P0-5 | sonnet/high | task/P0-5 | #8 | MERGED | wave 4; cleaned up. USER STEPS: deploy admin-users function (see PR #8) |
-| P4-2 | sonnet/medium | task/P4-2 | — | RUNNING | wave 4 |
-| P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2; cleaned up. CI live: later PRs must wait for checks |
+| P1-6 | opus/high | task/P1-6 | — | RUNNING | wave 5; recordings migration NOT applied (user step) |
+| P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
+| P3-2 | sonnet/high | task/P3-2 | — | RUNNING | wave 5; public dataset only, aggregates only |
+| P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2. CI live: later PRs must wait for checks |
+| P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4. Merged before PR CI finished; main CI verified green afterwards |
+
+All MERGED rows: worktree + branches already cleaned up.
 
 ## Cleanup (after each merge, and at the very end)
 
@@ -121,7 +125,8 @@ decide, commit, push, open a PR and merge it. Work autonomously to completion.
    it returns while checks are pending or none are listed yet); fix failures before merging.
 7. Bookkeeping in the same branch: PLAN.md row → DONE, add one Changelog line at the END of the list
    (`2026-MM-DD · <ID> · what changed · measured numbers`), REVIEW IDs → `FIXED (<ID>)`, update
-   CLAUDE.md if commands/architecture/API changed. Do NOT edit docs/ORCHESTRATION.md.
+   CLAUDE.md if commands/architecture/API changed. Do NOT edit docs/ORCHESTRATION.md; if it conflicts
+   during a rebase, take origin/main's version of that file unchanged.
 8. Self-review `git diff origin/main...HEAD` for bugs and leftovers. Commit (message starts with
    "<ID>: ", ends with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), push,
    then `gh pr create --base main` (title "<ID>: ...", body: summary, verification done/skipped, user
