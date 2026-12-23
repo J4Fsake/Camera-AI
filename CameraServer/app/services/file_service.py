@@ -2,6 +2,7 @@ import os
 import json
 import cv2
 from datetime import datetime
+import tempfile
 import zipfile
 
 
@@ -66,30 +67,25 @@ class FileLoader:
     
 
     @staticmethod
-    def zip_folder(folder_path: str):
-        if not os.path.exists(folder_path):
-            return None
+    def zip_images_to_temp(folder_path) -> str:
+        """Zip the images under ``folder_path`` into a fresh temp file and return its path.
 
-        # Ví dụ: camera1/2025-01-10  → 2025-01-10.zip
-        folder_name = os.path.basename(folder_path)
-        parent_dir = os.path.dirname(folder_path)
+        The archive lives in the system temp dir (never inside the data folders) and is unique per
+        request; the caller must delete it once it has been sent.
+        """
+        tmp = tempfile.NamedTemporaryFile(prefix="camera-ai-", suffix=".zip", delete=False)
+        try:
+            with tmp, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zipf:
+                for root, _, files in os.walk(folder_path):
+                    for file in files:
+                        if file.lower().endswith((".jpg", ".jpeg", ".png")):
+                            full_path = os.path.join(root, file)
 
-        zip_name = f"{folder_name}.zip"
-        zip_path = os.path.join(parent_dir, zip_name)
+                            # Path relative to the folder inside the archive
+                            arcname = os.path.relpath(full_path, folder_path)
+                            zipf.write(full_path, arcname)
+        except BaseException:
+            os.remove(tmp.name)
+            raise
 
-        # Nếu đã zip rồi thì trả lại luôn (cache)
-        if os.path.exists(zip_path):
-            return zip_path
-
-        # Tạo file zip
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for root, _, files in os.walk(folder_path):
-                for file in files:
-                    if file.lower().endswith((".jpg", ".jpeg", ".png")):
-                        full_path = os.path.join(root, file)
-
-                        # Đường dẫn tương đối trong zip
-                        arcname = os.path.relpath(full_path, folder_path)
-                        zipf.write(full_path, arcname)
-
-        return zip_path
+        return tmp.name

@@ -9,7 +9,7 @@ Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
 | ID | Mức | Vấn đề | Vị trí | Trạng thái |
 |---|---|---|---|---|
 | SEC-1 | 🔴 | `.env` chứa Gmail app password và Telegram bot token, đã commit vào git (nằm trong history). | `CameraServer/.env` | FIXED (P0-1) |
-| SEC-2 | 🔴 | Path traversal: `camera_id`, `day`, `image_name`, `album_name`, `file.filename` không được kiểm tra. `/videos/delete` có thể `rmtree` thư mục bất kỳ, `/known_faces/delete` xoá file bất kỳ, `/known_faces/upload` ghi file ra chỗ bất kỳ, `/get_images/...` zip thư mục bất kỳ. `Helper.datetime_safe` chỉ xoá chuỗi `..`, không đủ. | `api/video_routes.py:46,63,78` · `api/image_routes.py:50,78,122,152,164,201` · `utils/helper.py:12` | OPEN |
+| SEC-2 | 🔴 | Path traversal: `camera_id`, `day`, `image_name`, `album_name`, `file.filename` không được kiểm tra. `/videos/delete` có thể `rmtree` thư mục bất kỳ, `/known_faces/delete` xoá file bất kỳ, `/known_faces/upload` ghi file ra chỗ bất kỳ, `/get_images/...` zip thư mục bất kỳ. `Helper.datetime_safe` chỉ xoá chuỗi `..`, không đủ. | `api/video_routes.py:46,63,78` · `api/image_routes.py:50,78,122,152,164,201` · `utils/helper.py:12` | FIXED (P0-3) |
 | SEC-3 | 🔴 | Không có auth trên các REST endpoint và trên `/ws_camera`: ai cũng đẩy được frame giả, bật/tắt AI, xoá video, upload khuôn mặt. Tạo recorder cho id tuỳ ý thì server sẽ load model, dễ bị DoS. | toàn bộ `api/*` · `api/ws_routes.py:16` | OPEN |
 | SEC-4 | 🟠 | Token stream không gắn với `camera_id`, không hết hạn, và được ghi vào dict mà không có lock. | `api/stream_routes.py:18` · `api/auth_routes.py:35` | OPEN |
 | SEC-5 | 🟠 | Luồng "camera password": browser tự sinh mật khẩu, ghi SHA-256 không salt vào DB rồi gửi bản gốc lên server. Cách này không chứng minh được quyền sở hữu, và bị race khi 2 người xem cùng lúc. | `Website/.../CameraView.tsx:122-145` · `utils/helper.py:6` | OPEN |
@@ -31,8 +31,10 @@ Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
 | BUG-8 | 🟡 | Video ghi kèm box và FPS đã vẽ lên frame, không phải frame gốc, nên mất giá trị làm bằng chứng. | `services/streamming_service.py:264` | OPEN |
 | BUG-9 | ⚪ | Intrusion dùng tâm box (`bbox_to_center`), trong khi zone vẽ trên sàn thì nên dùng điểm chân. | `services/intrusion_service.py:27` | OPEN |
 | BUG-10 | ⚪ | Cột `person_detection_enabled` / `face_recognition_enabled` không có trong migration. URL server xử lý không thống nhất giữa các trang (VideoPlayback cắt `/stream...`, các trang khác thì không). | `supabase/migrations` · `VideoPlayback.tsx:62` | OPEN |
-| BUG-11 | ⚪ | `zip_folder` cache file zip ngay trong thư mục dữ liệu và xoá bằng background task, nên 2 request đồng thời bị race. | `services/file_service.py:68-95` | OPEN |
+| BUG-11 | ⚪ | `zip_folder` cache file zip ngay trong thư mục dữ liệu và xoá bằng background task, nên 2 request đồng thời bị race. | `services/file_service.py:68-95` | FIXED (P0-3) |
 | BUG-12 | ⚪ | `get_state_of_camera` trả về `""` khi không có dữ liệu, `.single()` sẽ ném lỗi nếu camera không tồn tại, và `stop()` không join thread. | `database/repositories/camera_repository.py:43` | OPEN |
+| BUG-13 | 🟡 | Xoá một ảnh known face không xoá file `.npy` tương ứng: `FaceEmbeddingService.embedding` chỉ ghi lại embedding cho ảnh còn lại và chỉ dọn thư mục khi không còn ảnh nào, nên khuôn mặt đã xoá vẫn được nhận diện (cả sau khi restart). Phát hiện khi làm P0-3. | `services/face_embedding_service.py:16-71` · `api/image_routes.py` (`/known_faces/delete`) | OPEN |
+| BUG-14 | ⚪ | `/videos/delete` cho xoá cả thư mục của ngày hôm nay trong khi recorder đang ghi vào đó: `VideoWriter` ghi vào file đã xoá và `_update_meta_end` lỗi khi mở `meta.json`. Nên từ chối (409) với ngày đang ghi hoặc dừng segment trước. Phát hiện khi làm P0-3. | `api/video_routes.py` (`/videos/delete`) · `services/streamming_service.py:394-440` | OPEN |
 
 ## Hiệu năng / queue / truyền video (PERF)
 
