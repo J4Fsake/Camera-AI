@@ -157,6 +157,22 @@ REDIS_STREAM_PENDING = Gauge(
 DLQ_SIZE = Gauge("dlq_size", "Entries in the dead-letter stream (XLEN)", ["stream"])
 
 
+# ---- Claude calls (P5-1): event descriptions in the event consumer, query -> filter in the API ----
+AI_REQUESTS = Counter(
+    "ai_requests_total",
+    "Claude requests by kind (describe | search) and outcome (ok, error, refused, invalid, "
+    "skipped_optout, skipped_budget, skipped_rate, skipped_off, skipped_exists, dropped)",
+    ["kind", "outcome"],
+)
+AI_TOKENS = Counter("ai_tokens_total", "Claude tokens billed", ["kind", "direction"])
+AI_COST_USD = Counter("ai_cost_usd_total", "Estimated Claude spend in USD (tokens x configured price)", ["kind"])
+AI_SECONDS = Histogram(
+    "ai_request_seconds", "Wall time of one Claude request (including SDK retries)", ["kind"],
+    buckets=(0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0),
+)
+AI_QUEUE_DEPTH = Gauge("ai_describe_queue_depth", "Events waiting for a description")
+
+
 @contextmanager
 def stage_timer(stage: str):
     """``with stage_timer("detect"): ...`` observes the elapsed time in pipeline_stage_seconds."""

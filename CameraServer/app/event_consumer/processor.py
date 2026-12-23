@@ -16,6 +16,10 @@ the retry, the DLQ catches what never succeeds) or the row could not be written 
 transient DB error. A channel that keeps failing does not block or re-send the others: their
 recipients are in ``notification_log`` and are skipped on every redelivery.
 
+After all of that (row stored, notifications done) the event is handed to the optional ``describer``
+(P5-1, ``app.ai_search.describer``): a non-blocking ``submit`` onto its own queue and thread. It
+cannot delay the ACK or fail the delivery (a ``submit`` error is logged and swallowed).
+
 Missing tables (migrations not applied yet) degrade instead of failing: logged once, the alert is
 still sent (an alert matters more than its history), dedupe falls back to the in-process LRU, so
 without ``notification_log`` a consumer restart between a send and its ACK can send that alert twice.
@@ -87,7 +91,8 @@ class SentCache:
 
 class EventProcessor:
     def __init__(self, *, notifier, accounts, events_repo, log_repo, snapshot_root: str,
-                 sent_cache: Optional[SentCache] = None, clock: Callable[[], float] = time.time):
+                 sent_cache: Optional[SentCache] = None, clock: Callable[[], float] = time.time,
+                 describer=None):
         self.notifier = notifier
         self.accounts = accounts
         self.events_repo = events_repo
@@ -95,6 +100,7 @@ class EventProcessor:
         self.snapshot_root = snapshot_root
         self.sent_cache = sent_cache or SentCache()
         self._clock = clock
+        self.describer = describer
         self._degraded: set = set()   # tables reported missing (logged once each)
 
     # ------------------------------------------------------------------ helpers
@@ -190,6 +196,11 @@ class EventProcessor:
             errors = "; ".join(f"{c}: {status[c].get('error')}" for c in failing)
             if row == "transient":
                 errors = "; ".join(filter(None, [errors, "events row not stored (transient DB error)"]))
+            if self.describer is not None and row == "stored":
+                try:
+                    self.describer.submit(event)     # after the alert: never part of the delivery
+                except Exception as exc:
+                    logger.warning("Description not queued: %s", _short(exc))
             ack = not failing and row != "transient"
             logger.info("Intrusion event: zones=%s identity=%s notify=%s%s", event.zone_names, event.identity_key,
                         {c: s["status"] for c, s in status.items()}, "" if ack else " (will retry)")

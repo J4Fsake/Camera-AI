@@ -139,12 +139,15 @@ class World:
         self.telegram = Sender("telegram", self.sent)
         self.accounts = types.SimpleNamespace(get=lambda uid: list(ACCOUNTS))
 
+    describer = None   # P5-1: optional EventDescriber / stand-in handed to every EventProcessor
+
     def consumer(self, name="c1", *, abort=None, max_deliveries=3, min_idle_ms=30, batch_size=10, **kw):
         abort = abort or threading.Event()
         notifier = NotificationService({"gmail": self.gmail, "telegram": self.telegram}, attempts=1,
                                        initial_wait=0, max_wait=0, stop_event=abort, sleep=lambda s: None)
         processor = EventProcessor(notifier=notifier, accounts=self.accounts, events_repo=self.events_repo,
-                                   log_repo=self.log_repo, snapshot_root=".", sent_cache=SentCache())
+                                   log_repo=self.log_repo, snapshot_root=".", sent_cache=SentCache(),
+                                   describer=self.describer)
         c = EventConsumer(self.r, processor, consumer=name, stream=self.keys.stream, dlq_stream=self.keys.dlq,
                           start_id="0", batch_size=batch_size, block_ms=10, min_idle_ms=min_idle_ms,
                           claim_interval=0, max_deliveries=max_deliveries, abort=abort, **kw)
@@ -534,3 +537,75 @@ def test_build_consumer_uses_settings(monkeypatch):
     c = build_consumer(fakeredis.FakeRedis(), abort=threading.Event(), notifier=object(),
                        accounts=object(), events_repo=object(), log_repo=object())
     assert c.max_deliveries == 7 and c.consumer == "named" and c.group == "notifier"
+
+
+# ============================================================================ P5-1: description step
+
+def test_description_never_delays_or_fails_the_delivery(world):
+    """A describer whose submit raises, or whose Claude call hangs, changes nothing for alerting."""
+    from app.ai_search.describer import EventDescriber
+    from app.core.config import Settings
+
+    class Boom:
+        def submit(self, event):
+            raise RuntimeError("describer exploded")
+
+    world.describer = Boom()
+    ev = world.publish()
+    c = world.consumer()
+    assert c.step() == 1
+    assert c.counts["acked"] == 1 and world.pending() == 0 and ev.id in world.events_repo.rows
+    assert len(world.sent) == 2
+
+    # a real EventDescriber whose Claude call blocks: submit() returns at once, the entry is ACKed meanwhile
+    gate = threading.Event()
+    calls = []
+
+    class Hanging:
+        configured = True
+
+        def describe_person(self, jpeg):
+            calls.append(1)
+            gate.wait(10)
+            raise AssertionError("never reached before the test ends")
+
+    cfg = Settings(_env_file=None, supabase_url="http://localhost:54321", supabase_key="k",
+                   anthropic_api_key="test-key-not-real", ai_describe_enabled=True)
+    opt_in = types.SimpleNamespace(enabled=lambda camera_id: True)
+    desc = EventDescriber(cfg, gateway=Hanging(), opt_in=opt_in, events_repo=types.SimpleNamespace(
+        get_ai_state=lambda i: {"has_description": False}, set_ai_description=lambda i, d: True),
+        snapshot_root=".")
+    desc.start()
+    try:
+        world.describer = desc
+        world.publish()
+        started = time.monotonic()
+        c2 = world.consumer("c2")
+        assert c2.step() == 1
+        assert time.monotonic() - started < 3.0
+        assert c2.counts["acked"] == 1 and world.pending() == 0
+    finally:
+        gate.set()
+        desc.stop()
+
+
+def test_description_is_requested_after_the_alerts_were_sent(world):
+    order = []
+
+    class Spy:
+        def submit(self, event):
+            order.append(("describe", len(world.sent), event.id in world.events_repo.rows))
+
+    world.describer = Spy()
+    world.publish()
+    world.consumer().step()
+    assert order == [("describe", 2, True)]      # row stored and both alerts sent before the description is queued
+
+
+def test_event_whose_row_was_not_stored_is_not_handed_to_the_describer(world):
+    seen = []
+    world.describer = types.SimpleNamespace(submit=lambda event: seen.append(event.id))
+    world.events_repo.fail = MISSING
+    world.publish()
+    world.consumer().step()
+    assert seen == []

@@ -13,7 +13,7 @@ from app.core.logging import request_id_var, setup_logging
 
 setup_logging(settings.log_level, settings.log_format)
 
-from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes, camera_routes, notification_routes, mediamtx_routes, recording_routes, detections_routes  # noqa: E402
+from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes, camera_routes, notification_routes, mediamtx_routes, recording_routes, detections_routes, search_routes  # noqa: E402
 from app.api.stream_routes import ViewerRegistry  # noqa: E402
 from app.core.auth import CameraAccessService  # noqa: E402
 from app.core.health import readiness  # noqa: E402
@@ -148,5 +148,6 @@ app.include_router(metrics_routes.router)
 app.include_router(mediamtx_routes.router)
 app.include_router(recording_routes.router)
 app.include_router(detections_routes.router)
+app.include_router(search_routes.router)
 
 # uvicorn app.main:app --host 0.0.0.0 --port 8000   (or add --app-dir CameraServer from the repo root)

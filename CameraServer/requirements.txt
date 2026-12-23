@@ -53,5 +53,8 @@ requests==2.34.2
 redis==8.2.1
 # Retry with exponential backoff for notification delivery (app/services/notification_service.py).
 tenacity==9.2.1
+# Claude API (P5-1, app/ai_search): event descriptions + natural-language search. tzdata: IANA zones for zoneinfo on slim images.
+anthropic==2.25.0
+tzdata==2026.6
 # Optional, SMS via Twilio is not wired up yet (imported lazily only when configured):
 # twilio==9.8.7

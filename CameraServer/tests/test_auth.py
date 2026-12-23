@@ -372,7 +372,7 @@ API_ROUTES = sorted(
 
 def _request_kwargs(path, method, *, as_user):
     """A request that would succeed for USER_A (owner of CAM_A); ``as_user`` picks the caller."""
-    url = path.format(camera_id=CAM_A, day="2025-01-10", album_name="bob")
+    url = path.format(camera_id=CAM_A, day="2025-01-10", album_name="bob", name="193000_000_abcdef12.jpg")
     stream_token_a, _ = tokens.issue_viewer_token("stream", CAM_A, USER_A)
     headers = bearer(as_user) if as_user else {}
     kwargs = {"headers": headers}
@@ -383,6 +383,11 @@ def _request_kwargs(path, method, *, as_user):
         if as_user:
             params["token"] = tokens.issue_viewer_token("stream", CAM_B, as_user)[0]
         kwargs["params"] = params
+    elif path.endswith("/snapshot/{day}/{name}"):
+        # Like /video_stream: the snapshot token (bound to one camera) is the auth, no bearer.
+        kwargs["headers"] = {}
+        if as_user:
+            kwargs["params"] = {"token": tokens.issue_viewer_token("snapshot", CAM_B, as_user)[0]}
     elif path == "/play_video":
         kwargs["params"] = {"camera_id": CAM_A, "filename": "2025-01-10/record_101010.mp4"}
     elif path.endswith("/playback-url"):
@@ -410,6 +415,7 @@ def test_route_inventory():
         "/cameras/{camera_id}/features/face-recognition", "/cameras/{camera_id}/features/person-detection",
         "/cameras/{camera_id}/status", "/notification-accounts/refresh",
         "/cameras/{camera_id}/recordings", "/cameras/{camera_id}/playback-url",
+        "/events/search", "/cameras/{camera_id}/snapshot/{day}/{name}",
     }
 
 
@@ -423,7 +429,8 @@ def test_every_route_requires_auth(app_client, path, method):
 
 
 # Routes that act on the caller's own data only (no camera): nothing to forbid beyond a valid JWT.
-USER_SCOPED_PATHS = {"/notification-accounts/refresh"}
+# /events/search answers only with the caller's own cameras (tests/test_ai_search.py covers the isolation).
+USER_SCOPED_PATHS = {"/notification-accounts/refresh", "/events/search"}
 
 
 @pytest.mark.parametrize("path,method", [r for r in API_ROUTES if r[0] not in USER_SCOPED_PATHS])

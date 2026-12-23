@@ -55,6 +55,7 @@ import {
 import type { User } from "@supabase/supabase-js";
 import { ChatButton } from "@/components/ChatButton";
 import { RecentEvents } from "@/components/RecentEvents";
+import { EventSearch } from "@/components/EventSearch";
 
 interface Camera {
   id: string;
@@ -63,6 +64,7 @@ interface Camera {
   is_online: boolean;
   person_detection_enabled: boolean | null;
   face_recognition_enabled: boolean | null;
+  ai_descriptions_enabled: boolean | null;
 }
 
 const Dashboard = () => {
@@ -82,6 +84,8 @@ const Dashboard = () => {
   const [aiConfigOpen, setAiConfigOpen] = useState(false);
   const [personDetectionEnabled, setPersonDetectionEnabled] = useState(false);
   const [faceRecognitionEnabled, setFaceRecognitionEnabled] = useState(false);
+  // P5-1 opt-in: send a crop of the person in each intrusion snapshot to Claude for a text description.
+  const [aiDescriptionsEnabled, setAiDescriptionsEnabled] = useState(false);
   // Plaintext device token: shown once right after creation, never stored in the browser.
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [creatingDeviceToken, setCreatingDeviceToken] = useState(false);
@@ -221,6 +225,7 @@ const Dashboard = () => {
           location: editCamera.location,
           person_detection_enabled: personDetectionEnabled,
           face_recognition_enabled: faceRecognitionEnabled,
+          ai_descriptions_enabled: aiDescriptionsEnabled,
         })
         .eq("id", editCamera.id);
 
@@ -290,6 +295,7 @@ const Dashboard = () => {
     setEditCamera(camera);
     setPersonDetectionEnabled(camera.person_detection_enabled || false);
     setFaceRecognitionEnabled(camera.face_recognition_enabled || false);
+    setAiDescriptionsEnabled(camera.ai_descriptions_enabled || false);
     setAiConfigOpen(false);
     setEditDialogOpen(true);
   };
@@ -542,6 +548,8 @@ const Dashboard = () => {
           </div>
         )}
 
+        {cameras.length > 0 && <EventSearch cameras={cameras} />}
+
         {cameras.length > 0 && (
           <RecentEvents
             cameraNames={Object.fromEntries(cameras.map((c) => [c.id, c.name]))}
@@ -635,6 +643,26 @@ const Dashboard = () => {
                     </Collapsible>
                   </div>
                 </div>
+              </div>
+
+              {/* P5-1: opt-in to AI descriptions (snapshots leave the server for Claude) */}
+              <div className="border border-border rounded-lg p-4 space-y-2">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="edit-ai-descriptions"
+                    checked={aiDescriptionsEnabled}
+                    onCheckedChange={setAiDescriptionsEnabled}
+                  />
+                  <Label htmlFor="edit-ai-descriptions" className="cursor-pointer">
+                    Mô tả sự kiện bằng AI (gửi ảnh cho Claude)
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Khi có người xâm nhập, ảnh người đó (đã cắt khỏi khung hình) được gửi tới Claude API của Anthropic
+                  để tạo mô tả ngắn (trang phục, đồ mang theo, hành động), phục vụ tìm kiếm bằng câu hỏi. Mặc định
+                  tắt; camera tắt tuỳ chọn này không bao giờ gửi ảnh. Có hiệu lực sau khi bấm Cập nhật, và khi
+                  server bật <code>AI_DESCRIBE_ENABLED</code>.
+                </p>
               </div>
 
               <div className="space-y-2 pt-4 border-t">

@@ -3,7 +3,7 @@
 Three identities exist in the system (see CLAUDE.md, "Auth model"):
 
 * **User** — Supabase access token (JWT), verified in :mod:`app.core.auth`.
-* **Viewer** — ``<img>``/``<video>`` cannot send an ``Authorization`` header, so the website trades
+* **Viewer** — ``<img>``/``<video>`` (scopes ``stream``, ``playback``, ``snapshot``) cannot send an ``Authorization`` header, so the website trades
   its JWT for a short-lived token bound to one camera and passes it as ``?token=``. The token is
   HMAC-signed (HS256 with :data:`STREAM_TOKEN_SECRET`, never the Supabase secret) and stateless.
 * **Device** — a camera client pushes frames with a random 32-byte token; the DB stores only its
@@ -24,9 +24,9 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-Scope = Literal["stream", "playback"]
+Scope = Literal["stream", "playback", "snapshot"]
 
-_AUDIENCE = {"stream": "camera-ai:stream", "playback": "camera-ai:playback"}
+_AUDIENCE = {"stream": "camera-ai:stream", "playback": "camera-ai:playback", "snapshot": "camera-ai:snapshot"}
 _ALGORITHM = "HS256"
 
 if settings.stream_token_secret:
@@ -53,7 +53,11 @@ class ViewerToken:
 
 
 def _ttl(scope: Scope) -> int:
-    return settings.stream_token_ttl_seconds if scope == "stream" else settings.playback_token_ttl_seconds
+    if scope == "stream":
+        return settings.stream_token_ttl_seconds
+    if scope == "snapshot":
+        return settings.snapshot_token_ttl_seconds
+    return settings.playback_token_ttl_seconds
 
 
 def issue_viewer_token(scope: Scope, camera_id: str, user_id: str, ttl: Optional[int] = None) -> tuple[str, int]:

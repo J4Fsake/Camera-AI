@@ -31,8 +31,24 @@ def consumer_name() -> str:
     return settings.event_consumer_name or socket.gethostname() or "consumer"
 
 
+def build_describer(cfg):
+    """P5-1: the AI description step, or ``None`` when ``AI_DESCRIBE_ENABLED`` is off / no API key."""
+    if not cfg.ai_describe_enabled:
+        return None
+    if not cfg.anthropic_api_key:
+        logger.warning("AI_DESCRIBE_ENABLED is on but ANTHROPIC_API_KEY is not set: events are not described")
+        return None
+    from app.ai_search.describer import EventDescriber
+
+    describer = EventDescriber(cfg)
+    describer.start()
+    logger.info("AI event descriptions on (model %s, opt-in per camera, <= %d/min, budget $%.2f per owner and day)",
+                cfg.ai_describe_model, cfg.ai_describe_max_per_minute, cfg.ai_describe_daily_budget_usd)
+    return describer
+
+
 def build_consumer(redis_client, *, abort: threading.Event, notifier=None, accounts=None, events_repo=None,
-                   log_repo=None, cfg=None):
+                   log_repo=None, cfg=None, describer=None):
     from app.event_consumer.consumer import EventConsumer
     from app.event_consumer.processor import EventProcessor
 
@@ -48,7 +64,7 @@ def build_consumer(redis_client, *, abort: threading.Event, notifier=None, accou
     if log_repo is None:
         from app.database.repositories.notification_log_repository import NotificationLogRepository as log_repo
     processor = EventProcessor(notifier=notifier, accounts=accounts, events_repo=events_repo, log_repo=log_repo,
-                               snapshot_root=str(cfg.saved_images_path))
+                               snapshot_root=str(cfg.saved_images_path), describer=describer)
     return EventConsumer(
         redis_client, processor,
         consumer=cfg.event_consumer_name or consumer_name(),
@@ -103,7 +119,7 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGINT, _on_signal)
     signal.signal(signal.SIGTERM, _on_signal)
 
-    consumer = build_consumer(redis_client, abort=abort)
+    consumer = build_consumer(redis_client, abort=abort, describer=build_describer(settings))
     stale_after = max(120.0, 3 * settings.event_consumer_block_ms / 1000)
 
     def health():
@@ -133,6 +149,8 @@ def main(argv=None) -> int:
         consumer.run(stop)
     finally:
         consumer.processor.notifier.close()
+        if consumer.processor.describer is not None:
+            consumer.processor.describer.stop()
         if http is not None:
             http.stop()
     return 0

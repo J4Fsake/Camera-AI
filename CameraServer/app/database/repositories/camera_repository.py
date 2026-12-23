@@ -89,3 +89,18 @@ class CameraRepository:
             .execute()
         )
         return bool(response.data)
+
+    # ---- P5-1 ----
+    @staticmethod
+    def get_ai_descriptions_enabled(camera_id: str) -> bool:
+        """``cameras.ai_descriptions_enabled`` (opt-in to sending snapshots to Claude). Raises on a DB
+        error and when the column does not exist yet: callers treat both as "not opted in"."""
+        rows = (supabase.table("cameras").select("ai_descriptions_enabled")
+                .eq("id", camera_id).limit(1).execute().data) or []
+        return bool(rows and rows[0].get("ai_descriptions_enabled"))
+
+    @staticmethod
+    def list_for_user(user_id: str) -> list:
+        """``[{"id", "name"}]`` of the cameras owned by ``user_id``."""
+        return (supabase.table("cameras").select("id,name")
+                .eq("user_id", user_id).execute().data) or []
