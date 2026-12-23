@@ -23,6 +23,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from app.ai.recognizers import face_quality
 from app.ai.recognizers.face_engine import FaceEngine, get_face_engine
 from app.ai.recognizers.face_gallery import FaceGallery
 from app.core.metrics import FACE_DROPPED, FACE_QUEUE_DEPTH, stage_timer
@@ -82,12 +83,18 @@ class FaceWorker:
         threshold: float = 0.5,
         min_face_px: int = 0,
         min_det_score: float = 0.0,
+        min_sharpness: float = 0.0,
+        max_yaw: float = float("inf"),
+        gallery_strategy: str = "max",
     ):
         self._engine = engine
         self.workers = max(1, int(workers))
         self.threshold = threshold
         self.min_face_px = min_face_px
         self.min_det_score = min_det_score
+        self.min_sharpness = min_sharpness  # Laplacian variance of the face box; 0 = off
+        self.max_yaw = max_yaw  # nose offset / eye distance (face_quality.yaw_ratio); inf = off
+        self.gallery_strategy = gallery_strategy  # FaceGallery.person_scores strategy: max | mean | top2
         self._queue: Queue = Queue(maxsize=max(1, int(queue_size)))
         self._threads: list[threading.Thread] = []
         self._start_lock = threading.Lock()
@@ -172,6 +179,12 @@ class FaceWorker:
             except Exception:
                 logger.exception("Face result callback failed (camera %s)", job.camera_id)
 
+    def _good_quality(self, crop: np.ndarray, face) -> bool:
+        """Blur / pose gate (P3-2): a rejected crop is a missing vote, never an "Unknown" one."""
+        if self.min_sharpness > 0 and face_quality.sharpness(crop, face.bbox) < self.min_sharpness:
+            return False
+        return not (self.max_yaw != float("inf") and face_quality.yaw_ratio(face.landmarks) > self.max_yaw)
+
     def process(self, job: FaceJob) -> FaceResult:
         """Detect the largest face in the crop, embed it and match it (runs on a worker thread)."""
         try:
@@ -182,8 +195,10 @@ class FaceWorker:
                     return FaceResult("no_face")
                 if face.score < self.min_det_score or min(face.width, face.height) < self.min_face_px:
                     return FaceResult("no_face")
+                if not self._good_quality(job.crop, face):
+                    return FaceResult("no_face")
                 emb = engine.embed(job.crop, face.landmarks)
-                match = job.gallery.match(emb)
+                match = job.gallery.match(emb, self.gallery_strategy)
         except Exception:
             logger.exception("Face recognition failed (camera %s, track %s)", job.camera_id, job.track_id)
             return FaceResult("error")
@@ -302,5 +317,8 @@ def get_face_worker() -> FaceWorker:
                     threshold=settings.face_threshold,
                     min_face_px=settings.face_min_face_px,
                     min_det_score=settings.face_min_det_score,
+                    min_sharpness=settings.face_min_sharpness,
+                    max_yaw=settings.face_max_yaw,
+                    gallery_strategy=settings.face_gallery_strategy,
                 )
     return _worker

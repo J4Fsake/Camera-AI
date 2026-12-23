@@ -157,6 +157,14 @@ class Settings(BaseSettings):
     # Quality filter: detected faces smaller than this (px) or with a lower detector score are ignored.
     face_min_face_px: int = Field(default=16, ge=0, validation_alias=AliasChoices("FACE_MIN_FACE_PX"))
     face_min_det_score: float = Field(default=0.5, ge=0.0, le=1.0, validation_alias=AliasChoices("FACE_MIN_DET_SCORE"))
+    # How a person's several gallery photos are combined into one score: max | mean | top2 (P3-2).
+    face_gallery_strategy: Literal["max", "mean", "top2"] = Field(
+        default="max", validation_alias=AliasChoices("FACE_GALLERY_STRATEGY")
+    )
+    # Blur / pose gates (P3-2, see docs/BENCHMARKS.md): variance of the Laplacian of the face box (0 = off) and
+    # nose offset / eye distance (large = off). A rejected crop is a missing vote, not an "Unknown" one.
+    face_min_sharpness: float = Field(default=0.0, ge=0.0, validation_alias=AliasChoices("FACE_MIN_SHARPNESS"))
+    face_max_yaw: float = Field(default=99.0, ge=0.0, validation_alias=AliasChoices("FACE_MAX_YAW"))
     # Attempts per track before it stays "Unknown"; seconds between retries once the first votes are in.
     face_max_attempts: int = Field(default=10, ge=1, validation_alias=AliasChoices("FACE_MAX_ATTEMPTS"))
     face_retry_interval: float = Field(default=2.0, ge=0.0, validation_alias=AliasChoices("FACE_RETRY_INTERVAL"))

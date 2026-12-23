@@ -19,6 +19,9 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 
+STRATEGIES = ("max", "mean", "top2")
+
+
 @dataclass(frozen=True, slots=True)
 class FaceMatch:
     name: str
@@ -32,7 +35,7 @@ class FaceGallery:
     exactly like the old nested for loop (first maximum wins).
     """
 
-    __slots__ = ("names", "matrix", "labels")
+    __slots__ = ("names", "matrix", "labels", "centroids")
 
     def __init__(self, names: Sequence[str], matrix: np.ndarray, labels: np.ndarray):
         matrix = np.ascontiguousarray(matrix, dtype=np.float32)
@@ -44,6 +47,17 @@ class FaceGallery:
         object.__setattr__(self, "names", tuple(names))
         object.__setattr__(self, "matrix", matrix)
         object.__setattr__(self, "labels", labels)
+        object.__setattr__(self, "centroids", self._centroids(matrix, labels, len(names)))
+
+    @staticmethod
+    def _centroids(matrix: np.ndarray, labels: np.ndarray, people: int) -> np.ndarray:
+        """Normalized mean embedding of each person, ``(P, D)`` (the ``mean`` strategy)."""
+        sums = np.zeros((people, matrix.shape[1]), dtype=np.float32)
+        np.add.at(sums, labels, matrix)
+        norms = np.linalg.norm(sums, axis=1, keepdims=True)
+        sums = sums / np.where(norms == 0.0, 1.0, norms)
+        sums.setflags(write=False)
+        return sums
 
     def __setattr__(self, key, value):
         raise AttributeError("FaceGallery is immutable; build a new one and swap it in")
@@ -116,20 +130,39 @@ class FaceGallery:
     def is_empty(self) -> bool:
         return self.size == 0
 
-    def person_scores(self, query: np.ndarray) -> np.ndarray:
-        """Best cosine score per person, shape ``(P,)`` (query must be L2-normalized, shape (D,) or (1, D))."""
+    def person_scores(self, query: np.ndarray, strategy: str = "max") -> np.ndarray:
+        """Score of each person for ``query`` (L2-normalized, shape (D,) or (1, D)), shape ``(P,)``.
+
+        ``max``  - best cosine over the person's embeddings;
+        ``mean`` - cosine to the person's normalized mean embedding;
+        ``top2`` - mean of the person's two best cosines (the only one when they have a single photo).
+        ``tools/bench/face_eval.py`` compares them; the server default is ``settings.face_gallery_strategy``.
+        """
         q = np.asarray(query, dtype=np.float32).reshape(-1)
         if q.shape[0] != self.dim:
             raise ValueError(f"query has dimension {q.shape[0]}, gallery has {self.dim}")
+        if strategy == "mean":
+            return self.centroids @ q
         scores = self.matrix @ q
         best = np.full(len(self.names), -np.inf, dtype=np.float32)
         np.maximum.at(best, self.labels, scores)
-        return best
+        if strategy == "max":
+            return best
+        if strategy == "top2":
+            masked = np.where(self.labels[:, None] == np.arange(len(self.names))[None, :], scores[:, None], -np.inf)
+            masked[np.argmax(masked, axis=0), np.arange(len(self.names))] = -np.inf  # drop each person's best
+            second = masked.max(axis=0)
+            return np.where(np.isfinite(second), (best + second) / 2.0, best).astype(np.float32)
+        raise ValueError(f"unknown gallery strategy {strategy!r} (expected one of {STRATEGIES})")
 
-    def match(self, query: np.ndarray) -> Optional[FaceMatch]:
+    def match(self, query: np.ndarray, strategy: str = "max") -> Optional[FaceMatch]:
         """Best person and score (no threshold applied), or None for an empty gallery."""
         if self.is_empty:
             return None
+        if strategy != "max":
+            scores = self.person_scores(query, strategy)
+            p = int(np.argmax(scores))
+            return FaceMatch(self.names[p], float(scores[p]))
         q = np.asarray(query, dtype=np.float32).reshape(-1)
         if q.shape[0] != self.dim:
             raise ValueError(f"query has dimension {q.shape[0]}, gallery has {self.dim}")
