@@ -234,3 +234,32 @@ def test_pipeline_mode_switches_api_recording(monkeypatch):
     assert _settings(monkeypatch, MEDIAMTX_INTERNAL_PASSWORD="").mediamtx_internal_password is None
     with pytest.raises(ValueError):
         _settings(monkeypatch, PIPELINE_MODE="rtsp")
+
+
+# ---- P2-5: <video src="…/get?…&token="> cannot send a header: the token rides in the query ----
+
+def _q(token):
+    from urllib.parse import urlencode
+    return urlencode({"path": PATH_A, "start": "2026-12-23T08:00:00Z", "duration": "60", "token": token})
+
+
+def test_query_token_is_accepted_for_playback_and_read():
+    az = authorizer()
+    ok = az.decide(HookRequest(action="playback", path=PATH_A, query=_q(playback_token())))
+    assert ok.status == 200 and ok.identity == "viewer"
+    assert az.decide(HookRequest(action="read", path=PATH_A, protocol="rtsp", query=f"token={stream_token()}")).status == 200
+
+
+@pytest.mark.parametrize("token,expected", [
+    ("", 401), ("garbage", 401), ("@expired", 401), ("@cam_b", 403), ("@stream_scope", 401),
+])
+def test_query_token_is_checked_like_a_header_token(token, expected):
+    value = {"@expired": lambda: expired("playback"), "@cam_b": lambda: playback_token(CAM_B),
+             "@stream_scope": lambda: stream_token()}.get(token, lambda: token)()
+    assert authorizer().decide(HookRequest(action="playback", path=PATH_A, query=_q(value))).status == expected
+
+
+def test_query_token_never_publishes():
+    # a device token in a URL would end up in access logs: publish only takes password / Bearer
+    req = HookRequest(action="publish", path=PATH_A, query=f"token={DEVICE_TOKEN_A}")
+    assert authorizer().decide(req).status == 401

@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 /**
  * Client for the CameraServer API, and the only place that builds server URLs.
  *
- * The base URL is one global setting, `VITE_API_BASE_URL` (docs/adr/0003-api-base-url.md): one server
+ * The base URL is one global setting, `VITE_API_BASE_URL` (docs/adr/0004-api-base-url.md): one server
  * serves every camera. `cameras.stream_url` is no longer read.
  *
  * Every call carries the user's Supabase access token as `Authorization: Bearer`. `<img>`/`<video>`

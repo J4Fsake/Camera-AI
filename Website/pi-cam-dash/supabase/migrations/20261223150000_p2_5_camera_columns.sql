@@ -4,7 +4,7 @@
 --    src/integrations/supabase/types.ts and in the server's feature-flag routes) but never had a
 --    migration. IF NOT EXISTS: a project that already has them is not changed.
 -- 2. cameras.stream_url is no longer read by the website: the server's address is one global setting
---    (VITE_API_BASE_URL, docs/adr/0003-api-base-url.md) and cameras publish to MediaMTX / the WebSocket
+--    (VITE_API_BASE_URL, docs/adr/0004-api-base-url.md) and cameras publish to MediaMTX / the WebSocket
 --    with their device token. The column stays (old rows keep their value) but is optional, so the
 --    "add camera" form does not have to send it.
 ALTER TABLE public.cameras

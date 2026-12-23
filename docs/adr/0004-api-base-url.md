@@ -1,4 +1,4 @@
-# ADR 0003 — URL của server: một biến toàn cục `VITE_API_BASE_URL`, không phải cột theo camera
+# ADR 0004 — URL của server: một biến toàn cục `VITE_API_BASE_URL`, không phải cột theo camera
 
 - **Trạng thái:** Chấp nhận (P2-5, 2026-12-23)
 - **Bối cảnh:** `cameras.stream_url` vừa chứa địa chỉ API (`http://host:8000`) vừa từng chứa URL stream cũ (`.../stream`, `.../video_stream?...`). Mỗi trang xử lý một kiểu (VideoPlayback cắt `/stream...`, các trang khác thì không) và BUG-10 ghi nhận sự không thống nhất đó. Sau P2-1, camera đẩy H.264 thẳng vào MediaMTX bằng device token, nên `stream_url` không còn là địa chỉ để *kéo* stream từ camera. Triển khai hiện tại chỉ có **một** server cho mọi camera.
