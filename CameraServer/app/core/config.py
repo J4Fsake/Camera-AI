@@ -213,6 +213,24 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("NOTIFICATION_ACCOUNTS_CACHE_TTL_SECONDS"),
     )
 
+    # ---- Recording (PyAV SegmentWriter, P1-6) ----
+    # Off = no mp4 segments at all (Phase 2 moves recording to MediaMTX).
+    recording_enabled: bool = Field(default=True, validation_alias=AliasChoices("RECORDING_ENABLED"))
+    # Wall-clock segment length, aligned to local time (60 → one file per minute, starting on the minute).
+    # A new segment also starts at local midnight, after a camera reconnect and on a resolution change.
+    recording_segment_seconds: int = Field(
+        default=60, ge=5, le=3600,
+        validation_alias=AliasChoices("RECORDING_SEGMENT_SECONDS"),
+    )
+    # Raw frames waiting for the encoder thread; when full, new frames are dropped (and counted in
+    # camera_frames_dropped_total{stage="record_queue"}) instead of slowing the pipeline down.
+    recording_queue_frames: int = Field(
+        default=60, ge=1, le=1000,
+        validation_alias=AliasChoices("RECORDING_QUEUE_FRAMES"),
+    )
+    # libx264 constant-quality factor (lower = better quality, bigger files; 23 is x264's default).
+    recording_crf: int = Field(default=23, ge=0, le=51, validation_alias=AliasChoices("RECORDING_CRF"))
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,

@@ -28,3 +28,20 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "models" in item.keywords or "integration" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _recordings_table_offline(monkeypatch):
+    """P1-6: the video routes / SegmentWriter query the optional ``recordings`` table. Without this the
+    dummy SUPABASE_URL makes each query wait for a refused connection; tests that need the table
+    install their own fake repo (monkeypatch ``recording_catalog._default_repo``)."""
+    from app.services import recording_catalog
+
+    class _Offline:
+        def __getattr__(self, name):
+            def fail(*args, **kwargs):
+                raise ConnectionError("recordings table not available in tests")
+            return fail
+
+    monkeypatch.setattr(recording_catalog, "_default_repo", lambda: _Offline())
+    monkeypatch.setattr(recording_catalog, "_submit_background", lambda fn: fn())

@@ -22,10 +22,19 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiPost, getPlaybackToken, playVideoUrl } from "@/lib/api";
 
-interface VideoSegment {
+// /video_day_detail segment. started_at/ended_at are full ISO timestamps (with offset); start/end
+// are the server-local HH:MM:SS kept for old servers.
+interface ApiSegment {
+  file: string;
   start: string;
   end: string;
-  file: string;
+  started_at?: string;
+  ended_at?: string;
+  duration_ms?: number;
+}
+
+interface VideoSegment extends ApiSegment {
+  // Epoch seconds (absolute), so the timeline is right whatever the browser's time zone.
   startSeconds: number;
   endSeconds: number;
 }
@@ -78,26 +87,33 @@ const VideoPlayback = () => {
     return token;
   };
 
-  const timeToSeconds = (timeStr: string): number => {
-    const [hours, minutes, seconds] = timeStr.split(":").map(Number);
-    return hours * 3600 + minutes * 60 + seconds;
+  // Old servers only send HH:MM:SS: read it as local time of the selected day.
+  const legacyToEpoch = (day: string, timeStr: string): number =>
+    new Date(`${day}T${timeStr}`).getTime() / 1000;
+
+  const toSegment = (seg: ApiSegment, day: string): VideoSegment => {
+    const startSeconds = seg.started_at
+      ? Date.parse(seg.started_at) / 1000
+      : legacyToEpoch(day, seg.start);
+    let endSeconds = seg.ended_at
+      ? Date.parse(seg.ended_at) / 1000
+      : legacyToEpoch(day, seg.end);
+    if (endSeconds < startSeconds) endSeconds += 24 * 3600; // legacy segment past midnight
+    return { ...seg, startSeconds, endSeconds };
   };
 
   const fetchVideoSegments = async (selectedDate: string) => {
     try {
       setLoading(true);
-      const data = await apiPost<{ segments?: any[] }>(
+      const data = await apiPost<{ segments?: ApiSegment[] }>(
         camera,
         "/video_day_detail",
         { camera_id: camera.id, day: selectedDate }
       );
-      const processedSegments: VideoSegment[] = (data.segments || []).map(
-        (seg: any) => ({
-          ...seg,
-          startSeconds: timeToSeconds(seg.start),
-          endSeconds: timeToSeconds(seg.end),
-        })
-      );
+      const processedSegments: VideoSegment[] = (data.segments || [])
+        .map((seg) => toSegment(seg, selectedDate))
+        .filter((seg) => Number.isFinite(seg.startSeconds))
+        .sort((a, b) => a.startSeconds - b.startSeconds);
 
       setSegments(processedSegments);
       if (processedSegments.length > 0) {
@@ -261,14 +277,12 @@ const VideoPlayback = () => {
     }
   };
 
-  const seekToTimeInDay = (timeInSeconds: number) => {
-    // Find which segment contains this time
+  const seekToTimeInDay = (requested: number) => {
+    // Find which segment contains this time; in a gap (camera offline), jump to the next segment.
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i];
-      if (
-        timeInSeconds >= segment.startSeconds &&
-        timeInSeconds <= segment.endSeconds
-      ) {
+      const timeInSeconds = Math.max(requested, segment.startSeconds);
+      if (timeInSeconds <= segment.endSeconds) {
         const wasPlaying = isPlaying;
         if (i !== currentSegmentIndex) {
           setCurrentSegmentIndex(i);
@@ -304,14 +318,12 @@ const VideoPlayback = () => {
     seekToTimeInDay(totalSeconds);
   };
 
+  // Absolute epoch seconds → local HH:MM:SS.
   const formatTime = (seconds: number) => {
-    const hrs = Math.floor(seconds / 3600);
-    const mins = Math.floor((seconds % 3600) / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(
-      2,
-      "0"
-    )}:${String(secs).padStart(2, "0")}`;
+    const d = new Date(seconds * 1000);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()]
+      .map((n) => String(n).padStart(2, "0"))
+      .join(":");
   };
 
   if (loading) {
@@ -431,8 +443,10 @@ const VideoPlayback = () => {
 
                 <div className="text-center text-sm text-muted-foreground">
                   Đoạn {currentSegmentIndex + 1}/{segments.length} •{" "}
-                  {segments[currentSegmentIndex]?.start} -{" "}
-                  {segments[currentSegmentIndex]?.end}
+                  {segments[currentSegmentIndex] &&
+                    `${formatTime(
+                      segments[currentSegmentIndex].startSeconds
+                    )} - ${formatTime(segments[currentSegmentIndex].endSeconds)}`}
                 </div>
               </div>
             </>

@@ -350,69 +350,107 @@ def _meta(root):
     return metas[0], json.loads(metas[0].read_text(encoding="utf-8"))
 
 
-class _NoEncoderWriter:
-    """Like cv2.VideoWriter on Linux OpenCV wheels without H.264 (OPS-6): never opens, writes nothing."""
+class _FakeRecordingRepo:
+    """recordings table stand-in; ``fail=True`` behaves like the migration not being applied."""
 
-    def __init__(self, *a, **k):
-        pass
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.rows = {}
 
-    def isOpened(self):
-        return False
+    def insert(self, row):
+        if self.fail:
+            raise RuntimeError("relation public.recordings does not exist")
+        self.rows[row["id"]] = dict(row)
 
-    def write(self, frame):
-        pass
+    def update(self, recording_id, fields):
+        if self.fail:
+            raise RuntimeError("relation public.recordings does not exist")
+        self.rows[recording_id].update(fields)
 
-    def release(self):
-        pass
 
+@pytest.mark.parametrize("db_ok", [True, False], ids=["db", "db-missing"])
+def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env, monkeypatch, db_ok):
+    import av
 
-@pytest.mark.parametrize("no_encoder", [False, True], ids=["opencv-writer", "no-h264-encoder"])
-def test_stream_recorder_finalizes_segment_on_idle_and_stop(stub_recorder_env, monkeypatch, no_encoder):
+    from app.services import recording_catalog
+
     root, ss = stub_recorder_env
-    if no_encoder:
-        monkeypatch.setattr(ss.cv2, "VideoWriter", _NoEncoderWriter)
+    repo = _FakeRecordingRepo(fail=not db_ok)
+    monkeypatch.setattr(recording_catalog, "_default_repo", lambda: repo)
+    monkeypatch.setattr(recording_catalog, "_submit_background", lambda fn: fn())
     with pytest.raises(CameraNotFound):
         ss.StreamRecorder(CAM_B)
 
     rec = ss.StreamRecorder(CAM_A)
+    writer = rec.segment_writer
     try:
         assert rec.person_detection_enabled is False      # no DB row data → AI off
         for i in range(6):
             rec.push_frame(_jpeg(40 * i))
             time.sleep(0.02)
-        assert _wait(lambda: rec.out is not None)
+        assert _wait(lambda: writer.is_open)
         rec.push_frame(b"not a jpeg")                     # decoded in the worker: dropped, no crash
 
         assert rec.mark_idle("disconnect") is True
-        assert _wait(lambda: rec.out is None)
+        assert _wait(lambda: not writer.is_open and writer.segments_closed == 1)
         meta_path, meta = _meta(root)
-        assert len(meta) == 1 and meta[0]["end"] is not None
+        assert len(meta) == 1 and meta[0]["end"] is not None and meta[0]["ended_at"] is not None
         assert rec.status()["state"] == "idle"
 
         for i in range(4):                                # reconnect → new segment
             rec.push_frame(_jpeg(200))
             time.sleep(0.02)
-        assert _wait(lambda: rec.out is not None)
+        assert _wait(lambda: writer.is_open)
         assert rec.lifecycle.state is RecorderState.ACTIVE
         rec.push_frame(_jpeg(100))
     finally:
         assert rec.stop(timeout=5) is True
         rec.detach_metrics()
-    assert rec.out is None
+    assert not writer.is_open and writer.segments_closed == 2
     assert not any(t.is_alive() for t in rec._threads)
     assert not rec.event_sink.thread.is_alive()
+    assert writer._thread is not None and not writer._thread.is_alive()
     _, meta = _meta(root)
     assert len(meta) == 2 and all(m["end"] is not None for m in meta)
     assert meta[0]["file"] != meta[1]["file"]             # same-second reconnect: no overwrite
-    # Where OpenCV has an H.264 encoder (Windows dev box), the files are complete and readable.
-    for m in meta:
-        cap = cv2.VideoCapture(str(meta_path.parent / m["file"]))
-        if cap.isOpened():
-            assert cap.get(cv2.CAP_PROP_FRAME_COUNT) > 0
-        cap.release()
+    for m in meta:                                         # complete, readable H.264 files
+        with av.open(str(meta_path.parent / m["file"])) as c:
+            assert c.streams.video[0].codec_context.name == "h264"
+            assert sum(1 for _ in c.decode(video=0)) > 0
+    if db_ok:
+        assert len(repo.rows) == 2
+        assert all(r["ended_at"] and r["duration_ms"] is not None and r["size_bytes"] for r in repo.rows.values())
+        assert {r["path"].split("/", 1)[1] for r in repo.rows.values()} == {m["file"] for m in meta}
     queued = rec.in_queue.qsize()
     rec.push_frame(_jpeg(1))                               # stopped: ignored
     assert rec.in_queue.qsize() == queued
+
+
+def test_stream_recorder_records_raw_frames(stub_recorder_env, monkeypatch):
+    """BUG-8: the mp4 gets the decoded frame, not the one with the FPS text drawn on it."""
+    import av
+
+    from app.services import recording_catalog
+
+    root, ss = stub_recorder_env
+    monkeypatch.setattr(recording_catalog, "_default_repo", lambda: _FakeRecordingRepo())
+    monkeypatch.setattr(recording_catalog, "_submit_background", lambda fn: fn())
+    rec = ss.StreamRecorder(CAM_A)
+    published = []
+    monkeypatch.setattr(rec, "_publish", lambda frame: published.append(frame.copy()))
+    try:
+        for _ in range(5):
+            rec.push_frame(_jpeg(128))
+            time.sleep(0.03)
+        assert _wait(lambda: len(published) >= 3)
+    finally:
+        rec.stop(timeout=5)
+        rec.detach_metrics()
+    assert any(np.abs(f.astype(int) - 128).max() > 60 for f in published)   # FPS text drawn live
+    path = next(root.rglob("*.mp4"))
+    with av.open(str(path)) as c:
+        frames = [f.to_ndarray(format="bgr24") for f in c.decode(video=0)]
+    assert frames and all(np.abs(f.astype(int) - 128).max() < 20 for f in frames)
 
 
 # ====================================================================== websocket + REST through the app

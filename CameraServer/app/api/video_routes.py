@@ -17,7 +17,7 @@ from app.core.storage import (
     validate_day,
     validate_video_filename,
 )
-from app.services.file_service import FileLoader
+from app.services import recording_catalog
 
 
 router = APIRouter(tags=["Video"])
@@ -33,14 +33,7 @@ def list_video_days(data: CameraIdRequest, guard: CameraGuard = Depends(camera_g
     with bad_request_on_invalid_path():
         cam_dir = safe_join(RECORDINGS_PATH, validate_camera_id(data.camera_id))
 
-    if not cam_dir.is_dir():
-        return {"days": []}
-
-    days = FileLoader.load_days(cam_dir)
-
-    days.sort(reverse=True)
-
-    return {"days": days}
+    return {"days": recording_catalog.list_days(cam_dir)}
 
 
 class VideoDayDetailRequest(BaseModel):
@@ -56,20 +49,21 @@ def _day_dir(camera_id: Optional[str], day: str):
 
 @router.post("/video_day_detail")
 def video_day_detail(data: VideoDayDetailRequest, guard: CameraGuard = Depends(camera_guard)):
+    """Finished segments of one day, oldest first: ``recordings`` table rows merged with the day's
+    ``meta.json`` (older data, or the table not migrated / unreachable). Each segment has ``file``,
+    full ``started_at``/``ended_at`` timestamps (ISO 8601 with offset), ``duration_ms``, and the legacy
+    server-local ``start``/``end`` (``HH:MM:SS``)."""
     guard.check(data.camera_id)
     with bad_request_on_invalid_path():
-        meta_path = _day_dir(data.camera_id, data.day) / "meta.json"
+        day_dir = _day_dir(data.camera_id, data.day)
 
-    if not meta_path.is_file():
+    segments = recording_catalog.day_segments(data.camera_id, data.day, day_dir)
+    if segments is None:
         raise HTTPException(status_code=404, detail="No video data for this day")
-
-    meta = FileLoader.read_json_file(meta_path)
-
-    cleaned_data = FileLoader.clean_meta_data(meta)
 
     return {
         "date": data.day,
-        "segments": cleaned_data
+        "segments": segments
     }
 
 
@@ -138,6 +132,7 @@ def delete_video(data: VideoDayDetailRequest, guard: CameraGuard = Depends(camer
             status_code=500,
             detail=f"Failed to delete folder: {str(e)}"
         )
+    recording_catalog.delete_day_rows(data.camera_id, data.day)
 
     return {
         "message": "Delete video folder successfully"

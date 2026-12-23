@@ -28,6 +28,8 @@ python-dotenv==1.2.2
 # ---- Vision / AI ----
 numpy==2.2.6
 opencv-python==4.13.0.92
+# Recording (P1-6): H.264 via the libx264 bundled in PyAV's wheels (Windows and Linux), fMP4 segments.
+av==18.1.1
 onnxruntime==1.23.2
 torch==2.10.0
 torchvision==0.25.0

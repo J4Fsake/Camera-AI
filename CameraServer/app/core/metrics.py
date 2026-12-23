@@ -22,7 +22,8 @@ FRAMES_RECEIVED = Counter(
 )
 FRAMES_DROPPED = Counter(
     "camera_frames_dropped_total",
-    "Frames discarded before reaching the output (stage: decode, ingest_queue, worker_drain, idle)",
+    "Frames discarded before reaching the output "
+    "(stage: decode, ingest_queue, worker_drain, idle, record_queue, record_error)",
     ["camera", "stage"],
 )
 FRAMES_PROCESSED = Counter(
@@ -33,7 +34,7 @@ PIPELINE_FPS = Gauge(
 )
 
 # ---- Per-stage latency ----
-# stage: decode, detect, track, face, draw, record, encode_mjpeg
+# stage: decode, detect, track, face, draw, record (enqueue), record_encode (encoder thread), encode_mjpeg
 STAGE_SECONDS = Histogram(
     "pipeline_stage_seconds", "Time spent per pipeline stage", ["stage"], buckets=_STAGE_BUCKETS
 )
