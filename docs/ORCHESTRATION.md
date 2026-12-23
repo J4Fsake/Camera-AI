@@ -26,7 +26,7 @@ This file records what is in flight, PR numbers, and the procedure.
 | 2 | P0-3, P0-6, P4-1 | All need only P0-2. |
 | 3 | P0-4, P1-1, P1-3 | P4-2 also unblocked (needs P0-6) → fill next free slot. Perf agents do A/B back-to-back vs origin/main (CPU shared). |
 | 4 | P0-5, P1-2, P1-4, P4-2 | |
-| 5 | P1-5, P1-6, P1-7, P3-2 | |
+| 5 | P1-5, P1-6, P1-7, P3-2 | P3-2 waits for a free slot. |
 | 6 | P2-1, P3-1 | |
 | 7 | P2-2, P2-5 | |
 | 8 | P2-3, P2-4 | |
@@ -77,7 +77,8 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-2 | opus/high | task/P1-2 | — | RUNNING | wave 4 |
 | P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4; cleaned up. Merged before PR CI finished; main CI verified green afterwards |
 | P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3; cleaned up. S3 11.4→14.2 fps. New BUG-16 |
-| P1-4 | opus/high | task/P1-4 | — | RUNNING | wave 4 |
+| P1-4 | opus/high | task/P1-4 | #12 | MERGED | wave 4; cleaned up. Gallery-swap stall 700→~200 ms. New OPS-9 (set PYTHONUTF8=1) |
+| P1-5 | opus/high | task/P1-5 | — | RUNNING | wave 5 |
 | P0-4 | opus/high | task/P0-4 | #6 | MERGED | wave 3; cleaned up. USER STEPS: apply 2 migrations, new .env keys (see PR #6). New SEC-9, BUG-15, OPS-8 |
 | P0-5 | sonnet/high | task/P0-5 | #8 | MERGED | wave 4; cleaned up. USER STEPS: deploy admin-users function (see PR #8) |
 | P4-2 | sonnet/medium | task/P4-2 | — | RUNNING | wave 4 |
