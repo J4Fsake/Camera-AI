@@ -53,7 +53,7 @@ def install_stubs(*, device_token: str, ai: bool, face: bool, no_zone: bool = Fa
     test can change the zones and call ``POST /update_zone``.
 
     ``event_log`` (P4-3): JSON-lines file, one line per stored event (``kind: event``, with the row's
-    ``started_at`` / ``detected_at``) and one per stub send (``kind: send``, ``ts`` = the instant the
+    ``started_at``) and one per stub send (``kind: send``, ``ts`` = the instant the
     "provider" accepted the message), for ``event_latency.py`` (legacy in-process delivery)."""
 
     class _NoSupabase:
@@ -113,8 +113,7 @@ def install_stubs(*, device_token: str, ai: bool, face: bool, no_zone: bool = Fa
 
     def _insert(row):
         events[row["id"]] = row
-        _log(kind="event", id=row["id"], camera_id=row.get("camera_id"), started_at=row.get("started_at"),
-             detected_at=row.get("detected_at"))
+        _log(kind="event", id=row["id"], camera_id=row.get("camera_id"), started_at=row.get("started_at"))
         print(f"[{tag}] event {row['id'][:8]} zones={row['zone_names']} "
               f"identity={row['identity_name']} track={row['track_id']} snapshot={row['snapshot_path']}", flush=True)
 
