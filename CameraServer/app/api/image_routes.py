@@ -1,17 +1,34 @@
 import os
-import shutil
+import re
+import secrets
+from pathlib import Path
 from typing import List
+
+import cv2
+import numpy as np
 from pydantic import BaseModel
-from fastapi.responses import StreamingResponse
-from fastapi import APIRouter, Request, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi.responses import FileResponse
+from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
+from starlette.background import BackgroundTask
 
 
 from app.services.file_service import FileLoader
-from app.utils.helper import Helper
 from app.core.config import SAVED_IMAGES_PATH, KNOWN_FACES_PATH
+from app.core.storage import (
+    WINDOWS_RESERVED_NAMES,
+    bad_request_on_invalid_path,
+    safe_join,
+    validate_album_name,
+    validate_camera_id,
+    validate_day,
+    validate_image_name,
+)
 
 
 router = APIRouter(tags=["Image"])
+
+MAX_UPLOAD_FILES = 20
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # per file
 
 
 class CameraIdRequest(BaseModel):
@@ -28,16 +45,31 @@ class KnownFacesRequest(BaseModel):
     camera_id: str
     album_name: str
     image_name: str
-    
+
+
+def _zip_response(folder: Path, download_name: str) -> FileResponse:
+    """Send ``folder``'s images as a per-request temp zip, deleted after the response is sent."""
+    if not folder.is_dir():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    zip_path = FileLoader.zip_images_to_temp(folder)
+
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=download_name,
+        background=BackgroundTask(os.remove, zip_path),
+    )
+
 
 @router.post("/image_days")
 def list_image_days(data: CameraIdRequest):
-    camera_id = data.camera_id
+    with bad_request_on_invalid_path():
+        cam_dir = safe_join(SAVED_IMAGES_PATH, validate_camera_id(data.camera_id))
 
-    cam_dir = os.path.join(SAVED_IMAGES_PATH, camera_id)
-    
-    if not FileLoader.isExist(cam_dir): return {"days": []}
-    
+    if not cam_dir.is_dir():
+        return {"days": []}
+
     days = FileLoader.load_days(cam_dir)
 
     days.sort(reverse=True)
@@ -46,38 +78,24 @@ def list_image_days(data: CameraIdRequest):
 
 
 @router.get("/get_images/{camera_id}/{day}")
-def stream_images(camera_id: str, day: str, background_tasks: BackgroundTasks):
-    folder = os.path.join(SAVED_IMAGES_PATH, camera_id, day)
-    zip_path = FileLoader.zip_folder(folder)
+def stream_images(camera_id: str, day: str):
+    with bad_request_on_invalid_path():
+        folder = safe_join(SAVED_IMAGES_PATH, validate_camera_id(camera_id), validate_day(day))
 
-    if not os.path.exists(zip_path):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    def file_iterator():
-        with open(zip_path, "rb") as f:
-            while chunk := f.read(1024 * 1024):
-                yield chunk
-
-    background_tasks.add_task(os.remove, zip_path)
-
-    headers = {
-        "Content-Disposition": f'attachment; filename="{camera_id}_{day}.zip"'
-    }
-
-    return StreamingResponse(file_iterator(), media_type="application/zip", headers=headers)
+    return _zip_response(folder, f"{camera_id}_{day}.zip")
 
 
 @router.post("/images/delete")
 def delete_image(data: ImageRequest):
-    camera_id = data.camera_id
-    day = data.day
-    image_name = data.image_name
+    with bad_request_on_invalid_path():
+        file_path = safe_join(
+            SAVED_IMAGES_PATH,
+            validate_camera_id(data.camera_id),
+            validate_day(data.day),
+            validate_image_name(data.image_name),
+        )
 
-    safe_day = Helper.datetime_safe(day)
-
-    file_path = os.path.join(SAVED_IMAGES_PATH, camera_id, safe_day, image_name)
-
-    if not FileLoader.isExist(file_path):
+    if not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
     try:
@@ -95,11 +113,10 @@ def delete_image(data: ImageRequest):
 
 @router.post("/known_faces/albums")
 def list_known_face_albums(data: CameraIdRequest):
-    camera_id = data.camera_id
+    with bad_request_on_invalid_path():
+        camera_path = safe_join(KNOWN_FACES_PATH, validate_camera_id(data.camera_id))
 
-    camera_path = os.path.join(KNOWN_FACES_PATH, camera_id)
-
-    if not FileLoader.isExist(camera_path):
+    if not camera_path.is_dir():
         return {
             "albums": []
         }
@@ -118,25 +135,39 @@ def list_known_face_albums(data: CameraIdRequest):
 
 
 @router.get("/known_faces/images/{camera_id}/{album_name}")
-def get_known_faces_images(camera_id: str, album_name: str, background_tasks: BackgroundTasks):
-    folder = os.path.join(KNOWN_FACES_PATH, camera_id, album_name)
-    zip_path = FileLoader.zip_folder(folder)
+def get_known_faces_images(camera_id: str, album_name: str):
+    with bad_request_on_invalid_path():
+        folder = safe_join(
+            KNOWN_FACES_PATH, validate_camera_id(camera_id), validate_album_name(album_name)
+        )
 
-    if not os.path.exists(zip_path):
-        raise HTTPException(status_code=404, detail="File not found")
+    return _zip_response(folder, f"{camera_id}_{album_name}.zip")
 
-    def file_iterator():
-        with open(zip_path, "rb") as f:
-            while chunk := f.read(1024 * 1024):
-                yield chunk
 
-    background_tasks.add_task(os.remove, zip_path)
+def _sniff_image_ext(data: bytes):
+    """Extension from the file's magic bytes (never from the client's filename/content type)."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    return None
 
-    headers = {
-        "Content-Disposition": f'attachment; filename="{camera_id}_{album_name}.zip"'
-    }
 
-    return StreamingResponse(file_iterator(), media_type="application/zip", headers=headers)
+def _safe_stem(filename) -> str:
+    stem = Path(str(filename or "").replace("\\", "/")).name
+    stem = os.path.splitext(stem)[0]
+    stem = re.sub(r"[^\w\-]+", "_", stem).strip("_.")[:50]
+    if not stem or stem.upper() in WINDOWS_RESERVED_NAMES:
+        stem = f"face_{stem}" if stem else "face"
+    return stem
+
+
+def _unique_path(album_path: Path, stem: str, ext: str) -> Path:
+    # Embeddings are saved as <stem>.npy, so the stem must be unique across extensions too.
+    candidate = stem
+    while any(album_path.glob(f"{candidate}.*")):
+        candidate = f"{stem}_{secrets.token_hex(3)}"
+    return album_path / f"{candidate}{ext}"
 
 
 @router.post("/known_faces/upload")
@@ -146,27 +177,41 @@ async def upload_known_faces(
     album_name: str = Form(...),
     files: List[UploadFile] = File(...)
 ):
+    with bad_request_on_invalid_path():
+        album_path = safe_join(
+            KNOWN_FACES_PATH, validate_camera_id(camera_id), validate_album_name(album_name)
+        )
+
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=400, detail=f"At most {MAX_UPLOAD_FILES} files per upload"
+        )
 
-    album_path = os.path.join(KNOWN_FACES_PATH, camera_id, album_name)
-    os.makedirs(album_path, exist_ok=True)
-
-    saved_files = []
-
+    # Validate every file before writing any of them.
+    accepted = []
     for file in files:
-        if not file.content_type.startswith("image/"):
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File {file.filename} is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)}MB"
+            )
+        ext = _sniff_image_ext(data)
+        if ext is None or cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) is None:
             raise HTTPException(
                 status_code=400,
-                detail=f"File {file.filename} is not an image"
+                detail=f"File {file.filename} is not a JPEG/PNG image"
             )
+        accepted.append((_safe_stem(file.filename), ext, data))
 
-        file_path = os.path.join(album_path, file.filename)
+    album_path.mkdir(parents=True, exist_ok=True)
 
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-
-        saved_files.append(file.filename)
+    for stem, ext, data in accepted:
+        file_path = _unique_path(album_path, stem, ext)
+        with open(file_path, "xb") as buffer:
+            buffer.write(data)
 
     # Face Embedding
     face_embedding_service = request.app.state.face_embedding_service
@@ -196,11 +241,16 @@ async def upload_known_faces(
 def delete_known_faces(request: Request, data: KnownFacesRequest):
     camera_id = data.camera_id
     album_name = data.album_name
-    image_name = data.image_name
 
-    file_path = os.path.join(KNOWN_FACES_PATH, camera_id, album_name, image_name)
+    with bad_request_on_invalid_path():
+        file_path = safe_join(
+            KNOWN_FACES_PATH,
+            validate_camera_id(camera_id),
+            validate_album_name(album_name),
+            validate_image_name(data.image_name),
+        )
 
-    if not FileLoader.isExist(file_path):
+    if not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
     try:
