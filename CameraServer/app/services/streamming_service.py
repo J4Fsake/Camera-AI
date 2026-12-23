@@ -16,7 +16,7 @@ from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.uniface_recognizer import FaceRecognizer
 
 from app.ai.detectors.yolo_detector import Yolo_Detect
-from app.ai.trackers.deepsort_tracker import DeepSortWrapper
+from app.ai.trackers.bytetrack_tracker import ByteTrackTracker
 
 from app.services.file_service import FileLoader
 from app.services.intrusion_service import IntrusionManager
@@ -30,21 +30,25 @@ logger = logging.getLogger(__name__)
 
 class StreamRecorder:
     def __init__(self, camera_id: str,
-                 frame_skip=5, rotate_seconds=60, fixed_fps=15):
+                 frame_skip=None, rotate_seconds=60, fixed_fps=15):
 
         self.camera_id = camera_id
         self.user_id = CameraRepository.get_user_id(camera_id)
         self.noti_accounts = NotificationAccountRepository.get_by_user_id(self.user_id)
         self.notification_service = NotificationService(self.noti_accounts)
 
-        self.frame_skip = frame_skip
+        self.frame_skip = max(1, int(frame_skip or settings.frame_skip))
         self.frame_id = 0
 
         # -----------------------------
         # Models + Tracker + Intrusion
         # -----------------------------
         self.model = Yolo_Detect(str(settings.yolo_model_path))
-        self.tracker = DeepSortWrapper()
+        # One tracker per camera, independent of the detector. It is only stepped on detection
+        # frames, so keep lost tracks ~2 s whatever fixed_fps / frame_skip are.
+        self.tracker = ByteTrackTracker(
+            lost_track_buffer=max(1, round(2.0 * fixed_fps / self.frame_skip)),
+        )
         self.intrusion_mgr = IntrusionManager(hold_seconds=2.0)
         self.drawer = FrameDrawer()
 
@@ -126,7 +130,16 @@ class StreamRecorder:
     # Main loop
     # ==============================================================
     def _worker_loop(self):
-        last_detections = []
+        """Per-camera processing loop.
+
+        Frame skip trade-off: YOLO + ByteTrack run on every ``frame_skip``-th frame only. On the
+        frames in between the tracker is NOT stepped (feeding it stale detections dragged boxes back
+        to old positions, BUG-3); the last tracks are reused as-is, so drawn boxes lag the person by
+        up to ``frame_skip - 1`` frames, and intrusion checks / face recognition attempts happen only
+        on detection frames, where the boxes match the pixels. ``frame_skip=1`` removes the lag at
+        the cost of one inference per frame.
+        """
+        tracked = []
 
         while self.is_running:
             try:
@@ -142,6 +155,10 @@ class StreamRecorder:
                 fr_enabled = self.face_recognition_enabled
 
             if not pd_enabled:
+                if tracked:  # detection was switched off: forget stale tracks
+                    tracked = []
+                    self.tracker.reset()
+
                 # Drop old frames → keep latest
                 while not self.in_queue.empty():
                     try:
@@ -159,14 +176,14 @@ class StreamRecorder:
 
             if pd_enabled:
 
-                # Detect
-                if self.frame_id % self.frame_skip == 0:
+                # Detect + track (detection frames only, see docstring)
+                is_detect_frame = self.frame_id % self.frame_skip == 0
+                if is_detect_frame:
                     with stage_timer("detect"):
-                        last_detections = self.model.detect(frame)
-
-                # Track
-                with stage_timer("track"):
-                    tracked = self.tracker.update(last_detections, img=frame)
+                        detections = self.model.detect(frame)
+                    # Always step, even with no detections, so lost tracks age out.
+                    with stage_timer("track"):
+                        tracked = self.tracker.update(detections)
 
                 # Zones
                 with self.state_lock:
@@ -197,7 +214,7 @@ class StreamRecorder:
                 # -----------------------------
                 # Intrusion
                 # -----------------------------
-                events = self.intrusion_mgr.process(tracked, self.polygons)
+                events = self.intrusion_mgr.process(tracked, self.polygons) if is_detect_frame else []
                 for e in events:
                     tid = e["track_id"]
                     e["identity"] = self.track_identities.get(
@@ -212,9 +229,9 @@ class StreamRecorder:
                 now = time.time()
                 current_ids = set()
 
-                for det in tracked:
-                    x1, y1, x2, y2 = map(int, det["bbox"])
-                    track_id = det["track_id"]
+                for track in tracked:
+                    x1, y1, x2, y2 = track.bbox
+                    track_id = track.track_id
                     current_ids.add(track_id)
 
                     self.track_last_seen[track_id] = now
@@ -223,7 +240,7 @@ class StreamRecorder:
                     if w < 40 or h < 40:
                         continue
 
-                    if fr_enabled:
+                    if fr_enabled and is_detect_frame:
                         last_try = self.identity_last_try.get(track_id, 0)
 
                         need_recognize = (
@@ -261,10 +278,7 @@ class StreamRecorder:
 
                     label = f'{identity["name"]} | ID:{track_id}'
                     with stage_timer("draw"):
-                        self.drawer.draw_box(
-                            frame, (x1, y1, x2, y2),
-                            "Green", label, "White"
-                        )
+                        self.drawer.draw_track(frame, track, label)
 
                 # -----------------------------
                 # Cleanup disappeared tracks (with timeout)

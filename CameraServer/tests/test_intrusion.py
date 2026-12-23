@@ -1,12 +1,13 @@
 import pytest
 from shapely.geometry import Polygon
 
+from app.ai.trackers.track import Track
 from app.services import intrusion_service
 from app.services.intrusion_service import IntrusionManager
 
 ZONES = [{"name": "gate", "polygon": Polygon([(0, 0), (100, 0), (100, 100), (0, 100)])}]
-INSIDE = {"track_id": 1, "bbox": (40, 40, 60, 60)}
-OUTSIDE = {"track_id": 1, "bbox": (240, 240, 260, 260)}
+INSIDE = Track(track_id=1, bbox=(40, 40, 60, 60), conf=0.9, cls=0)
+OUTSIDE = Track(track_id=1, bbox=(240, 240, 260, 260), conf=0.9, cls=0)
 
 
 @pytest.fixture

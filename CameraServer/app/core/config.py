@@ -109,6 +109,15 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("YOLO_MODEL_PATH"),
     )
 
+    # ---- Pipeline ----
+    # Run YOLO + tracker on every N-th frame; skipped frames reuse the last tracks for drawing.
+    # 1 = every frame (target once P1-5 batches inference), 2-3 while each camera runs its own model.
+    frame_skip: int = Field(
+        default=2,
+        ge=1,
+        validation_alias=AliasChoices("FRAME_SKIP"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,
