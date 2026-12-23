@@ -115,9 +115,9 @@ def main(argv=None) -> int:
             "consumer": consumer.consumer,
             "group": consumer.group,
             "redis": consumer.redis_ok,
-            "pending": consumer.pending,
-            "dlq": consumer.dlq_size,
-            **consumer.counts,
+            "pending": consumer.pending,          # refreshed every few seconds
+            "dlq_size": consumer.dlq_size,
+            "handled": dict(consumer.counts),     # since start: acked / retry / dlq / invalid / trimmed
         }
         return alive, body
 
