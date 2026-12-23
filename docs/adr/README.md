@@ -5,7 +5,7 @@ Mỗi ADR ghi một quyết định kiến trúc: bối cảnh, quyết định,
 | # | Quyết định | Task |
 |---|---|---|
 | [0001](0001-face-gallery-no-faiss.md) | Gallery khuôn mặt là ma trận brute-force, chưa dùng FAISS | P1-4 |
-| [0002](0002-shared-volume-for-snapshots.md) | Snapshot sự kiện đi qua volume dùng chung, không qua Redis | P2-2 |
+| [0002](0002-shared-volume-for-snapshots.md) | Snapshot sự kiện và gallery khuôn mặt: volume dùng chung, chưa dùng MinIO | P2-2 |
 | [0003](0003-detector-runtime.md) | Runtime detector: OpenVINO FP32 mặc định, INT8 tuỳ chọn | P3-1 |
 | [0004](0004-api-base-url.md) | Một biến `VITE_API_BASE_URL` cho địa chỉ server, không phải cột theo camera | P2-5 |
 | [0005](0005-event-consumer-delivery-semantics.md) | Event consumer: at-least-once, thông báo idempotent, không giữ thứ tự theo camera | P2-3 |
