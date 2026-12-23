@@ -20,7 +20,7 @@ WORKDIR /app
 # requirements.txt; the second install then sees them as already satisfied.
 COPY requirements.txt .
 RUN pip install --index-url https://download.pytorch.org/whl/cpu \
-        $(grep -E '^(torch|torchvision)==' requirements.txt) \
+        $(grep -E '^(torch|torchvision)==' requirements.txt | tr -d '\r') \
     && pip install -r requirements.txt
 
 COPY --chown=app:app app ./app

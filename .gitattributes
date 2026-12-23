@@ -1,0 +1,5 @@
+# Files consumed inside Linux containers keep LF line endings on every checkout (core.autocrlf=true on Windows).
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.sh text eol=lf
+CameraServer/requirements*.txt text eol=lf
