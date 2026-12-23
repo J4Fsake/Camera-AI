@@ -79,9 +79,10 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P1-2 | opus/high | task/P1-2 | #11 | MERGED | wave 4. BUG-15 fixed too. New BUG-17 |
 | P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3. S3 11.4→14.2 fps. New BUG-16 |
 | P1-4 | opus/high | task/P1-4 | #12 | MERGED | wave 4. Gallery-swap stall 700→~200 ms. New OPS-9 (set PYTHONUTF8=1) |
-| P1-5 | opus/high | task/P1-5 | — | RUNNING | wave 5 |
+| P1-5 | opus/high | task/P1-5 | #14 | MERGED | wave 5. S4 RAM 734→491 MB, 4→1 YOLO loads. best.onnx fixed batch=1 → new PERF-10 |
 | P1-6 | opus/high | task/P1-6 | — | RUNNING | wave 5; recordings migration NOT applied (user step) |
 | P1-7 | opus/high | task/P1-7 | #13 | MERGED | wave 5. USER STEP: apply events migration. OPS-7, BUG-16 fixed. New SEC-10, BUG-18 |
+| P3-1 | sonnet/high | task/P3-1 | — | RUNNING | wave 6; tries dynamic-batch ONNX for PERF-10 |
 | P3-2 | sonnet/high | task/P3-2 | — | RUNNING | wave 5; public dataset only, aggregates only |
 | P4-1 | sonnet/medium | task/P4-1 | #3 | MERGED | wave 2. CI live: later PRs must wait for checks |
 | P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4. Merged before PR CI finished; main CI verified green afterwards |
