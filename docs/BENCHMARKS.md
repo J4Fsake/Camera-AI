@@ -22,6 +22,8 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 | 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S2 | 14.2 | - | 101 | 547 | 3.18 Mbit/s | 54 / 84 ms | 5 viewer; mỗi viewer 256 fps thô (tổng 1279 frame/s, bằng S1) / 14.1 fps duy nhất; 33/846 frame bỏ ở `worker_drain` |
 | 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S3 | 11.6 | 72.2 / 122.3 | 842 | 998 | 3.18 Mbit/s | 94 / 369 ms | 60 s; face p50/p95 118/149 ms; track p50/p95 0.8/107 ms; viewer 666 fps thô / 11.3 duy nhất; 178/839 frame rơi (21%); 3 thông báo |
 | 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S4 | 3.4 | 306.0 / 608.9 | 894 | 1998 | 3.22 Mbit/s | 436 / 2381 ms | 60 s, 4 cam, 8 viewer; face p50/p95 252/493 ms; track p95 1097 ms; viewer 57 fps thô / 2.2 duy nhất; **2153/2936 frame rơi (73%)**; 7 thông báo |
+| 2026-12-23 | A/B "trước" P1-3 (origin/main 4e50f46, DeepSORT, frame_skip 5) | S3 | 11.4 | 73.2 / 128.8 | 811 | 882 | 3.19 Mbit/s | 107 / 382 ms | 60 s; **đo cùng lúc với 2-3 agent khác đang dùng CPU** (chạy ngay trước dòng dưới); track p50/p95 0.7/117.1 ms; face p50/p95 120/149 ms; viewer 657 fps thô / 11.1 duy nhất; 185/834 frame rơi (22%); 3 thông báo |
+| 2026-12-23 | P1-3 (ByteTrack, frame_skip 2) | S3 | 14.2 | 88.8 / 147.2 | 983 | 576 | 3.18 Mbit/s | 103 / 260 ms | 60 s, ngay sau dòng trên, cùng tải nền; track p50/p95 0.9/2.0 ms; face p50/p95 150/195 ms; viewer 529 fps thô / 13.4 duy nhất; **46/856 frame rơi (5%)**; 2 thông báo. YOLO chạy mỗi 2 frame thay vì 5 nên CPU cao hơn và inference p50 tăng (tranh CPU), nhưng tracker không còn embedder MobileNet (track p95 117 → 2 ms, RAM −300 MB) |
 
 ### Nhận xét baseline (chưa tối ưu gì)
 

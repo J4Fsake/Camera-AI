@@ -1,5 +1,6 @@
 import time
 
+from app.ai.trackers.track import Track
 from app.utils.polygon_utils import PolygonUtils
 
 
@@ -9,15 +10,15 @@ class IntrusionManager:
         self.disappear_timeout = disappear_timeout
         self.tracking_state = {}
 
-    def process(self, tracked_objects, polygons):
+    def process(self, tracked_objects: list[Track], polygons):
         now = time.time()
         events = []
 
         active_track_ids = set()
 
         for obj in tracked_objects:
-            track_id = obj["track_id"]
-            x1, y1, x2, y2 = obj["bbox"]
+            track_id = obj.track_id
+            x1, y1, x2, y2 = obj.bbox
 
             active_track_ids.add(track_id)
 

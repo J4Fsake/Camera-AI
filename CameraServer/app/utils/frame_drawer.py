@@ -1,5 +1,7 @@
 import cv2
 
+from app.ai.trackers.track import Track
+
 
 class FrameDrawer:
     def __init__(
@@ -22,6 +24,10 @@ class FrameDrawer:
 
         cv2.rectangle(frame, (x1, y1), (x2, y2), box_color, 2)
         cv2.putText(frame, name, (x1, max(y1 - 10, 0)), self.font, self.font_scale, name_color, self.thickness)
+
+
+    def draw_track(self, frame, track: Track, label: str, box_color="Green", label_color="White"):
+        self.draw_box(frame, track.bbox, box_color, label, label_color)
 
 
     def draw_fps(self, frame, fps: float):

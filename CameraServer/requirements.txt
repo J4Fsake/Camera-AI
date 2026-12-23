@@ -1,7 +1,7 @@
 # CameraServer runtime dependencies — Python 3.11.
 # Install: pip install -r requirements.txt
 #
-# torch/torchvision are pulled in by ultralytics (YOLO) and deep-sort-realtime (MobileNet embedder).
+# torch/torchvision are pulled in by ultralytics (YOLO).
 # On Windows/macOS PyPI ships CPU builds. On Linux PyPI ships CUDA builds (several GB); install the
 # CPU wheels first so pip treats them as already satisfied (the Dockerfile does this):
 #   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0 torchvision==0.25.0
@@ -36,9 +36,9 @@ ultralytics==8.3.200
 uniface==1.5.3
 # uniface 1.5.3 calls SimilarityTransform.estimate, deprecated in scikit-image 0.26.
 scikit-image==0.25.2
-deep-sort-realtime==1.3.2
-# deep-sort-realtime imports pkg_resources, which newer setuptools no longer ships.
-setuptools==80.10.2
+# ByteTrack tracker (app/ai/trackers). 0.27.x is the last line that ships sv.ByteTrack; later
+# releases moved trackers to the separate `trackers` package.
+supervision==0.27.0.post2
 shapely==2.1.2
 
 # ---- Control plane / notifications ----
