@@ -193,11 +193,7 @@ const Profile = () => {
   const refreshServersQuietly = async () => {
     if (!user?.id) return;
     try {
-      const { data: cameras } = await supabase
-        .from("cameras")
-        .select("id, stream_url")
-        .eq("user_id", user.id);
-      if (cameras?.length) await refreshNotificationAccounts(cameras);
+      await refreshNotificationAccounts();
     } catch (error) {
       console.warn("Could not refresh notification accounts on the server:", error);
     }
@@ -370,29 +366,12 @@ const Profile = () => {
     setLoading(true);
 
     try {
-      // Get all cameras for this user
-      const { data: cameras, error: camerasError } = await supabase
-        .from("cameras")
-        .select("id, stream_url")
-        .eq("user_id", user?.id);
-
-      if (camerasError) throw camerasError;
-
-      if (!cameras || cameras.length === 0) {
-        toast({
-          variant: "destructive",
-          title: "Lỗi",
-          description: "Không tìm thấy camera nào",
-        });
-        return;
-      }
-
-      // The server caches accounts per user; this makes the change apply at once on every server.
-      const servers = await refreshNotificationAccounts(cameras);
+      // The server caches accounts per user; this makes the change apply at once.
+      await refreshNotificationAccounts();
 
       toast({
         title: "Thành công!",
-        description: `Đã áp dụng tài khoản thông báo trên ${servers} server`,
+        description: "Đã áp dụng tài khoản thông báo trên server",
       });
     } catch (error: any) {
       console.error("Error syncing notification accounts:", error);

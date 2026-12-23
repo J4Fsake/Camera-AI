@@ -66,7 +66,6 @@ interface CameraData {
   user_id: string;
   name: string;
   location: string | null;
-  stream_url: string;
   is_online: boolean;
   created_at: string;
 }
@@ -111,7 +110,6 @@ const Admin = () => {
   });
   const [newCamera, setNewCamera] = useState({
     name: "",
-    stream_url: "",
     location: "",
     user_id: "",
     is_online: false,
@@ -444,7 +442,6 @@ const Admin = () => {
       setAddCameraOpen(false);
       setNewCamera({
         name: "",
-        stream_url: "",
         location: "",
         user_id: "",
         is_online: false,
@@ -462,7 +459,6 @@ const Admin = () => {
         .update({
           name: camera.name,
           location: camera.location,
-          stream_url: camera.stream_url,
           is_online: camera.is_online,
         })
         .eq("id", camera.id);
@@ -864,21 +860,6 @@ const Admin = () => {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="stream_url">URL Stream</Label>
-                        <Input
-                          id="stream_url"
-                          value={newCamera.stream_url}
-                          onChange={(e) =>
-                            setNewCamera({
-                              ...newCamera,
-                              stream_url: e.target.value,
-                            })
-                          }
-                          placeholder="http://..."
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
                         <Label htmlFor="location">Vị Trí</Label>
                         <Input
                           id="location"
@@ -934,7 +915,6 @@ const Admin = () => {
                     <TableRow>
                       <TableHead>Tên Camera</TableHead>
                       <TableHead>Vị Trí</TableHead>
-                      <TableHead>URL Stream</TableHead>
                       <TableHead>Trạng Thái</TableHead>
                       <TableHead>Người Dùng</TableHead>
                       <TableHead className="text-right">Thao Tác</TableHead>
@@ -951,7 +931,6 @@ const Admin = () => {
                           camera.name.toLowerCase().includes(query) ||
                           (camera.location &&
                             camera.location.toLowerCase().includes(query)) ||
-                          camera.stream_url.toLowerCase().includes(query) ||
                           (owner?.full_name &&
                             owner.full_name.toLowerCase().includes(query)) ||
                           (owner?.email &&
@@ -996,23 +975,6 @@ const Admin = () => {
                                 />
                               ) : (
                                 camera.location || "N/A"
-                              )}
-                            </TableCell>
-                            <TableCell className="max-w-[200px] truncate">
-                              {editingCamera?.id === camera.id ? (
-                                <Input
-                                  value={editingCamera.stream_url}
-                                  onChange={(e) =>
-                                    setEditingCamera({
-                                      ...editingCamera,
-                                      stream_url: e.target.value,
-                                    })
-                                  }
-                                  className="h-8"
-                                  placeholder="URL Stream"
-                                />
-                              ) : (
-                                <p>{camera.stream_url}</p>
                               )}
                             </TableCell>
                             <TableCell>
@@ -1083,7 +1045,7 @@ const Admin = () => {
                     {allCameras.length === 0 && (
                       <TableRow>
                         <TableCell
-                          colSpan={6}
+                          colSpan={5}
                           className="text-center text-muted-foreground"
                         >
                           Chưa có camera nào trong hệ thống
@@ -1100,7 +1062,6 @@ const Admin = () => {
                           camera.name.toLowerCase().includes(query) ||
                           (camera.location &&
                             camera.location.toLowerCase().includes(query)) ||
-                          camera.stream_url.toLowerCase().includes(query) ||
                           (owner?.full_name &&
                             owner.full_name.toLowerCase().includes(query)) ||
                           (owner?.email &&
@@ -1109,7 +1070,7 @@ const Admin = () => {
                       }).length === 0 && (
                         <TableRow>
                           <TableCell
-                            colSpan={6}
+                            colSpan={5}
                             className="text-center text-muted-foreground"
                           >
                             Không tìm thấy camera nào

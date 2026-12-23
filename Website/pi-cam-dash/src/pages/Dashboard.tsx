@@ -59,7 +59,6 @@ import { RecentEvents } from "@/components/RecentEvents";
 interface Camera {
   id: string;
   name: string;
-  stream_url: string;
   location: string | null;
   is_online: boolean;
   person_detection_enabled: boolean | null;
@@ -77,7 +76,6 @@ const Dashboard = () => {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [newCamera, setNewCamera] = useState({
     name: "",
-    stream_url: "",
     location: "",
   });
   const [editCamera, setEditCamera] = useState<Camera | null>(null);
@@ -179,7 +177,7 @@ const Dashboard = () => {
       });
 
       setDialogOpen(false);
-      setNewCamera({ name: "", stream_url: "", location: "" });
+      setNewCamera({ name: "", location: "" });
       fetchCameras();
     } catch (error: any) {
       toast({
@@ -220,7 +218,6 @@ const Dashboard = () => {
         .from("cameras")
         .update({
           name: editCamera.name,
-          stream_url: editCamera.stream_url,
           location: editCamera.location,
           person_detection_enabled: personDetectionEnabled,
           face_recognition_enabled: faceRecognitionEnabled,
@@ -302,7 +299,6 @@ const Dashboard = () => {
 
     try {
       await apiPost(
-        editCamera,
         `/cameras/${editCamera.id}/features/person-detection`,
         { enabled }
       );
@@ -312,7 +308,6 @@ const Dashboard = () => {
       // If turning off person detection, also turn off face recognition
       if (!enabled && faceRecognitionEnabled) {
         await apiPost(
-          editCamera,
           `/cameras/${editCamera.id}/features/face-recognition`,
           { enabled: false }
         );
@@ -339,7 +334,6 @@ const Dashboard = () => {
 
     try {
       await apiPost(
-        editCamera,
         `/cameras/${editCamera.id}/features/face-recognition`,
         { enabled }
       );
@@ -465,18 +459,6 @@ const Dashboard = () => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="stream_url">URL Stream</Label>
-                  <Input
-                    id="stream_url"
-                    value={newCamera.stream_url}
-                    onChange={(e) =>
-                      setNewCamera({ ...newCamera, stream_url: e.target.value })
-                    }
-                    placeholder="http://192.168.1.100:8000"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
                   <Label htmlFor="location">Vị trí (tùy chọn)</Label>
                   <Input
                     id="location"
@@ -592,18 +574,6 @@ const Dashboard = () => {
                     setEditCamera({ ...editCamera, name: e.target.value })
                   }
                   placeholder="Camera phòng khách"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-stream_url">URL Stream</Label>
-                <Input
-                  id="edit-stream_url"
-                  value={editCamera.stream_url}
-                  onChange={(e) =>
-                    setEditCamera({ ...editCamera, stream_url: e.target.value })
-                  }
-                  placeholder="http://192.168.1.100:8000"
                   required
                 />
               </div>

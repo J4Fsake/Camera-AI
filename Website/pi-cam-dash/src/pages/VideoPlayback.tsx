@@ -1,8 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Slider } from "@/components/ui/slider";
 import {
   Select,
   SelectContent,
@@ -14,317 +13,264 @@ import {
   ArrowLeft,
   Play,
   Pause,
-  SkipForward,
-  SkipBack,
   FastForward,
   Rewind,
+  ShieldAlert,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiPost, getPlaybackToken, playVideoUrl } from "@/lib/api";
-
-// /video_day_detail segment. started_at/ended_at are full ISO timestamps (with offset); start/end
-// are the server-local HH:MM:SS kept for old servers.
-interface ApiSegment {
-  file: string;
-  start: string;
-  end: string;
-  started_at?: string;
-  ended_at?: string;
-  duration_ms?: number;
-}
-
-interface VideoSegment extends ApiSegment {
-  // Epoch seconds (absolute), so the timeline is right whatever the browser's time zone.
-  startSeconds: number;
-  endSeconds: number;
-}
+import { supabase } from "@/integrations/supabase/client";
+import {
+  ApiError,
+  getPlaybackUrl,
+  getRecordings,
+  type PlaybackChunk,
+  type RecordingRange,
+} from "@/lib/api";
 
 interface Camera {
   id: string;
   name: string;
-  stream_url: string;
   location: string | null;
 }
+
+interface CameraEvent {
+  id: string;
+  /** Epoch seconds. */
+  at: number;
+  label: string;
+}
+
+/** Seconds before an event the player starts from, so the cause is visible. */
+const EVENT_LEAD_SECONDS = 5;
+const DAY_SECONDS_FALLBACK = 24 * 3600;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Epoch seconds -> local HH:MM:SS. */
+const formatTime = (seconds: number) => {
+  const d = new Date(seconds * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
 
 const VideoPlayback = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { toast } = useToast();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const nextVideoRef = useRef<HTMLVideoElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
 
-  const { camera, date } =
-    (location.state as { camera: Camera; date: string }) || {};
+  const { camera, date, at } =
+    (location.state as { camera: Camera; date: string; at?: number }) || {};
 
-  const [segments, setSegments] = useState<VideoSegment[]>([]);
-  const [currentSegmentIndex, setCurrentSegmentIndex] = useState(0);
+  const [ranges, setRanges] = useState<RecordingRange[]>([]);
+  const [events, setEvents] = useState<CameraEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [buffering, setBuffering] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const [currentTimeInDay, setCurrentTimeInDay] = useState(0);
-  const [loading, setLoading] = useState(true);
-  // <video src> cannot send the bearer header: it uses a playback token (reused until near expiry).
-  const playbackTokenRef = useRef<{ token: string; expiresAt: number } | null>(
-    null
-  );
+  // Absolute position (epoch seconds) of the play head.
+  const [position, setPosition] = useState<number | null>(null);
 
-  useEffect(() => {
-    if (!camera || !date) {
-      navigate("/videos");
-      return;
-    }
-    fetchVideoSegments(date);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera, date]);
+  // The chunk the <video> is showing, the newest request (older answers are dropped) and whether to
+  // start playing once the chunk has loaded.
+  const chunkRef = useRef<PlaybackChunk | null>(null);
+  const requestRef = useRef(0);
+  const autoplayRef = useRef(false);
+  const speedRef = useRef(1);
 
-  const playbackToken = async (): Promise<string> => {
-    const cached = playbackTokenRef.current;
-    if (cached && cached.expiresAt - Date.now() > 120_000) return cached.token;
-    const { token, expires_in } = await getPlaybackToken(camera);
-    playbackTokenRef.current = {
-      token,
-      expiresAt: Date.now() + expires_in * 1000,
-    };
-    return token;
-  };
+  // The selected local day, as [start, end) in epoch seconds (DST days are 23/25 h long).
+  const day = useMemo(() => {
+    if (!date) return null;
+    const [y, m, d] = date.split("-").map(Number);
+    const start = new Date(y, m - 1, d);
+    const end = new Date(y, m - 1, d + 1);
+    if (Number.isNaN(start.getTime())) return null;
+    return { start: start.getTime() / 1000, end: end.getTime() / 1000 };
+  }, [date]);
+  const daySpan = day ? day.end - day.start : DAY_SECONDS_FALLBACK;
 
-  // Old servers only send HH:MM:SS: read it as local time of the selected day.
-  const legacyToEpoch = (day: string, timeStr: string): number =>
-    new Date(`${day}T${timeStr}`).getTime() / 1000;
+  const rangesRef = useRef<RecordingRange[]>([]);
+  rangesRef.current = ranges;
 
-  const toSegment = (seg: ApiSegment, day: string): VideoSegment => {
-    const startSeconds = seg.started_at
-      ? Date.parse(seg.started_at) / 1000
-      : legacyToEpoch(day, seg.start);
-    let endSeconds = seg.ended_at
-      ? Date.parse(seg.ended_at) / 1000
-      : legacyToEpoch(day, seg.end);
-    if (endSeconds < startSeconds) endSeconds += 24 * 3600; // legacy segment past midnight
-    return { ...seg, startSeconds, endSeconds };
-  };
-
-  const fetchVideoSegments = async (selectedDate: string) => {
-    try {
-      setLoading(true);
-      const data = await apiPost<{ segments?: ApiSegment[] }>(
-        camera,
-        "/video_day_detail",
-        { camera_id: camera.id, day: selectedDate }
-      );
-      const processedSegments: VideoSegment[] = (data.segments || [])
-        .map((seg) => toSegment(seg, selectedDate))
-        .filter((seg) => Number.isFinite(seg.startSeconds))
-        .sort((a, b) => a.startSeconds - b.startSeconds);
-
-      setSegments(processedSegments);
-      if (processedSegments.length > 0) {
-        setCurrentSegmentIndex(0);
+  // Start playing at `t`: the server cuts the video there (media_server) or names the segment and
+  // the offset (legacy_ws). In a gap it answers with the next recording.
+  const playAt = useCallback(
+    async (t: number, autoplay: boolean) => {
+      const video = videoRef.current;
+      if (!camera || !video) return;
+      const range = rangesRef.current.find((r) => r.end > t);
+      if (!range) {
+        toast({ title: "Không có video sau thời điểm này" });
+        video.pause();
+        return;
       }
-    } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Lỗi",
-        description: error.message || "Không thể tải danh sách video",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (segments.length === 0 || !camera) return;
-    let cancelled = false;
-
-    const loadSegment = async () => {
-      let token: string;
+      const from = Math.max(t, range.start);
+      const requestId = ++requestRef.current;
+      setBuffering(true);
       try {
-        token = await playbackToken();
-      } catch (error: any) {
+        // Ask for no more than this recording holds (the server also caps the chunk length).
+        const chunk = await getPlaybackUrl(camera, from, range.end - from);
+        if (requestId !== requestRef.current) return;
+        chunkRef.current = chunk;
+        autoplayRef.current = autoplay;
+        video.src = chunk.url;
+        video.defaultPlaybackRate = speedRef.current;
+        video.load();
+        setPosition(chunk.start);
+      } catch (error) {
+        if (requestId !== requestRef.current) return;
+        setBuffering(false);
         toast({
           variant: "destructive",
           title: "Lỗi",
-          description: error.message || "Không thể lấy quyền phát video",
+          description:
+            error instanceof ApiError || error instanceof Error
+              ? error.message
+              : "Không thể phát video",
         });
-        return;
       }
-      if (cancelled || !videoRef.current) return;
+    },
+    [camera, toast]
+  );
 
-      const segment = segments[currentSegmentIndex];
-      const videoUrl = playVideoUrl(camera, `${date}/${segment.file}`, token);
-      videoRef.current.src = videoUrl;
-      videoRef.current.load();
-
-      // Auto-play when segment changes (if was playing)
-      if (isPlaying) {
-        videoRef.current
-          .play()
-          .catch((err) => console.log("Auto-play prevented:", err));
+  // Recorded spans + events of the day.
+  useEffect(() => {
+    if (!camera || !date || !day) {
+      navigate("/videos");
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoading(true);
+        const [recordings, eventsResult] = await Promise.all([
+          getRecordings(
+            camera,
+            new Date(day.start * 1000),
+            new Date(day.end * 1000)
+          ),
+          supabase
+            .from("events")
+            .select("id, started_at, identity_name, zone_names")
+            .eq("camera_id", camera.id)
+            .gte("started_at", new Date(day.start * 1000).toISOString())
+            .lt("started_at", new Date(day.end * 1000).toISOString())
+            .order("started_at", { ascending: true }),
+        ]);
+        if (cancelled) return;
+        setRanges(recordings.ranges);
+        rangesRef.current = recordings.ranges;
+        if (eventsResult.error) {
+          // e.g. the P1-7 events migration is not applied: the timeline just has no markers
+          console.warn("Cannot load events:", eventsResult.error.message);
+        } else {
+          setEvents(
+            (eventsResult.data ?? []).map((e) => ({
+              id: e.id,
+              at: Date.parse(e.started_at) / 1000,
+              label: `${e.identity_name ?? "Người lạ"} → ${
+                e.zone_names.join(", ") || "?"
+              }`,
+            }))
+          );
+        }
+      } catch (error) {
+        if (cancelled) return;
+        toast({
+          variant: "destructive",
+          title: "Lỗi",
+          description:
+            error instanceof Error
+              ? error.message
+              : "Không thể tải danh sách video",
+        });
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-
-      // Preload next video
-      if (currentSegmentIndex + 1 < segments.length && nextVideoRef.current) {
-        const nextSegment = segments[currentSegmentIndex + 1];
-        const nextVideoUrl = playVideoUrl(
-          camera,
-          `${date}/${nextSegment.file}`,
-          token
-        );
-        nextVideoRef.current.src = nextVideoUrl;
-        nextVideoRef.current.load();
-      }
-    };
-
-    loadSegment();
+    })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSegmentIndex, segments, date]);
+  }, [camera?.id, date]);
 
-  const handlePlayPause = () => {
-    if (videoRef.current) {
-      if (isPlaying) {
-        videoRef.current.pause();
-      } else {
-        videoRef.current.play();
-      }
-      setIsPlaying(!isPlaying);
-    }
-  };
+  // Once the day is loaded: jump to the clicked event (from the dashboard) or show the first frame.
+  useEffect(() => {
+    if (loading || ranges.length === 0 || !videoRef.current) return;
+    if (chunkRef.current) return;
+    if (at !== undefined) playAt(at - EVENT_LEAD_SECONDS, true);
+    else playAt(ranges[0].start, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, ranges]);
 
-  const handleSkip = (seconds: number) => {
-    if (videoRef.current && segments.length > 0) {
-      const segment = segments[currentSegmentIndex];
-      const currentVideoTime = videoRef.current.currentTime;
-      const newVideoTime = currentVideoTime + seconds;
-      const videoDuration =
-        videoRef.current.duration || segment.endSeconds - segment.startSeconds;
-
-      // Check if new time is within current segment
-      if (newVideoTime >= 0 && newVideoTime <= videoDuration) {
-        // Stay in current segment
-        videoRef.current.currentTime = newVideoTime;
-      } else if (newVideoTime > videoDuration && seconds > 0) {
-        // Moving forward past current segment
-        if (currentSegmentIndex < segments.length - 1) {
-          const overflow = newVideoTime - videoDuration;
-          setCurrentSegmentIndex(currentSegmentIndex + 1);
-          setTimeout(() => {
-            if (videoRef.current) {
-              videoRef.current.currentTime = Math.min(
-                overflow,
-                videoRef.current.duration || overflow
-              );
-              if (isPlaying) {
-                videoRef.current
-                  .play()
-                  .catch((err) => console.log("Auto-play prevented:", err));
-              }
-            }
-          }, 100);
-        } else {
-          // At last segment, go to end
-          videoRef.current.currentTime = videoDuration;
-        }
-      } else if (newVideoTime < 0 && seconds < 0) {
-        // Moving backward past current segment
-        if (currentSegmentIndex > 0) {
-          const underflow = Math.abs(newVideoTime);
-          setCurrentSegmentIndex(currentSegmentIndex - 1);
-          setTimeout(() => {
-            if (videoRef.current) {
-              const prevDuration = videoRef.current.duration || 0;
-              videoRef.current.currentTime = Math.max(
-                0,
-                prevDuration - underflow
-              );
-              if (isPlaying) {
-                videoRef.current
-                  .play()
-                  .catch((err) => console.log("Auto-play prevented:", err));
-              }
-            }
-          }, 100);
-        } else {
-          // At first segment, go to start
-          videoRef.current.currentTime = 0;
-        }
-      }
-    }
-  };
-
-  const handleSpeedChange = (speed: string) => {
-    const speedValue = parseFloat(speed);
-    setPlaybackSpeed(speedValue);
-    if (videoRef.current) {
-      videoRef.current.playbackRate = speedValue;
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current;
+    const chunk = chunkRef.current;
+    if (!video || !chunk) return;
+    video.playbackRate = speedRef.current;
+    if (chunk.offsetSeconds > 0) video.currentTime = chunk.offsetSeconds;
+    setBuffering(false);
+    if (autoplayRef.current) {
+      video.play().catch((err) => console.log("Auto-play prevented:", err));
     }
   };
 
   const handleTimeUpdate = () => {
-    if (videoRef.current && segments.length > 0) {
-      const segment = segments[currentSegmentIndex];
-      const timeInSegment = videoRef.current.currentTime;
-      const totalTime = segment.startSeconds + timeInSegment;
-      setCurrentTimeInDay(totalTime);
-    }
+    const video = videoRef.current;
+    const chunk = chunkRef.current;
+    if (!video || !chunk) return;
+    setPosition(chunk.start + (video.currentTime - chunk.offsetSeconds));
   };
 
-  const handleVideoEnded = () => {
-    if (currentSegmentIndex < segments.length - 1) {
-      setCurrentSegmentIndex(currentSegmentIndex + 1);
+  // The URL covers one recording (up to the server's chunk size): ask for what comes next.
+  const handleEnded = () => {
+    const chunk = chunkRef.current;
+    if (!chunk) return;
+    const next = chunk.start + chunk.durationSeconds;
+    if (rangesRef.current.some((r) => r.end > next + 0.5)) {
+      playAt(next, true);
     } else {
       setIsPlaying(false);
     }
   };
 
-  const seekToTimeInDay = (requested: number) => {
-    // Find which segment contains this time; in a gap (camera offline), jump to the next segment.
-    for (let i = 0; i < segments.length; i++) {
-      const segment = segments[i];
-      const timeInSeconds = Math.max(requested, segment.startSeconds);
-      if (timeInSeconds <= segment.endSeconds) {
-        const wasPlaying = isPlaying;
-        if (i !== currentSegmentIndex) {
-          setCurrentSegmentIndex(i);
-          // Wait for video to load, then seek
-          setTimeout(() => {
-            if (videoRef.current) {
-              const offsetInSegment = timeInSeconds - segment.startSeconds;
-              videoRef.current.currentTime = offsetInSegment;
-              if (wasPlaying) {
-                videoRef.current.play();
-              }
-            }
-          }, 100);
-        } else {
-          if (videoRef.current) {
-            const offsetInSegment = timeInSeconds - segment.startSeconds;
-            videoRef.current.currentTime = offsetInSegment;
-          }
-        }
-        return;
-      }
+  const handlePlayPause = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      if (!chunkRef.current && ranges.length > 0) playAt(ranges[0].start, true);
+      else video.play().catch((err) => console.log("Play prevented:", err));
+    } else {
+      video.pause();
     }
   };
 
-  // Calculate timeline range from actual segments
-  const timelineStart = segments.length > 0 ? segments[0].startSeconds : 0;
-  const timelineEnd =
-    segments.length > 0 ? segments[segments.length - 1].endSeconds : 24 * 3600;
-  const timelineRange = timelineEnd - timelineStart;
-
-  const handleSliderChange = (value: number[]) => {
-    const totalSeconds = timelineStart + (value[0] / 100) * timelineRange;
-    seekToTimeInDay(totalSeconds);
+  const handleSkip = (seconds: number) => {
+    if (position === null) return;
+    playAt(position + seconds, isPlaying);
   };
 
-  // Absolute epoch seconds → local HH:MM:SS.
-  const formatTime = (seconds: number) => {
-    const d = new Date(seconds * 1000);
-    return [d.getHours(), d.getMinutes(), d.getSeconds()]
-      .map((n) => String(n).padStart(2, "0"))
-      .join(":");
+  const handleSpeedChange = (speed: string) => {
+    const value = parseFloat(speed);
+    setPlaybackSpeed(value);
+    speedRef.current = value;
+    const video = videoRef.current;
+    if (video) {
+      video.defaultPlaybackRate = value;
+      video.playbackRate = value;
+    }
   };
+
+  const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const bar = timelineRef.current;
+    if (!bar || !day) return;
+    const rect = bar.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    playAt(day.start + fraction * daySpan, true);
+  };
+
+  const fraction = (t: number) =>
+    day ? Math.min(1, Math.max(0, (t - day.start) / daySpan)) : 0;
 
   if (loading) {
     return (
@@ -333,6 +279,8 @@ const VideoPlayback = () => {
       </div>
     );
   }
+
+  const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
@@ -357,27 +305,38 @@ const VideoPlayback = () => {
 
       <main className="container mx-auto px-4 py-8">
         <Card className="p-6">
-          {segments.length > 0 ? (
+          {ranges.length > 0 ? (
             <>
               <div className="relative bg-black rounded-lg overflow-hidden mb-4">
                 <video
                   ref={videoRef}
                   className="w-full aspect-video"
+                  onLoadedMetadata={handleLoadedMetadata}
                   onTimeUpdate={handleTimeUpdate}
-                  onEnded={handleVideoEnded}
-                  controls
-                  onError={(e) => console.error("Video error:", e)}
-                  onLoadedData={() => console.log("Video loaded successfully")}
+                  onEnded={handleEnded}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onWaiting={() => setBuffering(true)}
+                  onPlaying={() => setBuffering(false)}
+                  onError={() => {
+                    if (videoRef.current?.getAttribute("src")) {
+                      setBuffering(false);
+                      toast({
+                        variant: "destructive",
+                        title: "Lỗi",
+                        description: "Không phát được video",
+                      });
+                    }
+                  }}
                 />
-                <video ref={nextVideoRef} className="hidden" />
-
                 <div className="absolute bottom-4 left-4 bg-black/70 px-3 py-1 rounded text-white text-sm font-mono">
-                  {formatTime(currentTimeInDay)}
+                  {position !== null ? formatTime(position) : "--:--:--"}
+                  {buffering && " ..."}
                 </div>
               </div>
 
               <div className="space-y-4">
-                <div className="flex items-center gap-3 mb-6">
+                <div className="flex items-center gap-3 mb-2">
                   <Button
                     onClick={() => handleSkip(-10)}
                     size="sm"
@@ -422,32 +381,93 @@ const VideoPlayback = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-muted-foreground font-mono">
-                    {formatTime(timelineStart)}
-                  </span>
-                  <Slider
-                    value={[
-                      ((currentTimeInDay - timelineStart) / timelineRange) *
-                        100,
-                    ]}
-                    onValueChange={handleSliderChange}
-                    max={100}
-                    step={0.1}
-                    className="flex-1"
-                  />
-                  <span className="text-sm text-muted-foreground font-mono">
-                    {formatTime(timelineEnd)}
-                  </span>
+                {/* 24 h timeline: green = has video, red = intrusion event, line = play head */}
+                <div>
+                  <div
+                    ref={timelineRef}
+                    onClick={handleTimelineClick}
+                    className="relative h-10 rounded-md bg-muted cursor-pointer overflow-hidden"
+                    role="slider"
+                    aria-label="Dòng thời gian trong ngày"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(
+                      position !== null ? fraction(position) * 100 : 0
+                    )}
+                  >
+                    {ranges.map((r) => (
+                      <div
+                        key={r.start}
+                        className="absolute top-0 bottom-0 bg-primary/60"
+                        style={{
+                          left: `${fraction(r.start) * 100}%`,
+                          width: `${Math.max(
+                            0.15,
+                            (fraction(r.end) - fraction(r.start)) * 100
+                          )}%`,
+                        }}
+                        title={`${formatTime(r.start)} - ${formatTime(r.end)}`}
+                      />
+                    ))}
+                    {events.map((event) => (
+                      <button
+                        key={event.id}
+                        type="button"
+                        className="absolute top-0 bottom-0 w-1.5 -ml-[3px] bg-destructive hover:bg-destructive/70"
+                        style={{ left: `${fraction(event.at) * 100}%` }}
+                        title={`${formatTime(event.at)} · ${event.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playAt(event.at - EVENT_LEAD_SECONDS, true);
+                        }}
+                      />
+                    ))}
+                    {position !== null && (
+                      <div
+                        className="absolute top-0 bottom-0 w-0.5 bg-foreground pointer-events-none"
+                        style={{ left: `${fraction(position) * 100}%` }}
+                      />
+                    )}
+                  </div>
+                  <div className="relative h-4 mt-1 text-xs text-muted-foreground font-mono">
+                    {hours.map((h) => (
+                      <span
+                        key={h}
+                        className="absolute -translate-x-1/2"
+                        style={{ left: `${(h / 24) * 100}%` }}
+                      >
+                        {pad(h)}h
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="text-center text-sm text-muted-foreground">
-                  Đoạn {currentSegmentIndex + 1}/{segments.length} •{" "}
-                  {segments[currentSegmentIndex] &&
-                    `${formatTime(
-                      segments[currentSegmentIndex].startSeconds
-                    )} - ${formatTime(segments[currentSegmentIndex].endSeconds)}`}
-                </div>
+                {events.length > 0 && (
+                  <div>
+                    <h2 className="flex items-center gap-2 text-sm font-semibold mb-2">
+                      <ShieldAlert className="h-4 w-4" />
+                      Sự kiện trong ngày ({events.length})
+                    </h2>
+                    <ul className="divide-y rounded-md border">
+                      {events.map((event) => (
+                        <li key={event.id}>
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted"
+                            onClick={() =>
+                              playAt(event.at - EVENT_LEAD_SECONDS, true)
+                            }
+                          >
+                            <span className="font-mono text-muted-foreground">
+                              {formatTime(event.at)}
+                            </span>
+                            <span>{event.label}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </>
           ) : (

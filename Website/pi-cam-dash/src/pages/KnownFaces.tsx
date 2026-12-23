@@ -53,7 +53,6 @@ import JSZip from "jszip";
 interface Camera {
   id: string;
   name: string;
-  stream_url: string;
 }
 
 interface ExtractedImage {
@@ -118,7 +117,7 @@ const KnownFaces = () => {
 
       const { data, error } = await supabase
         .from("cameras")
-        .select("id, name, stream_url")
+        .select("id, name")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false });
 
@@ -142,11 +141,9 @@ const KnownFaces = () => {
     setLoadingAlbums(true);
     setAlbums([]);
     try {
-      const data = await apiPost<{ albums?: string[] }>(
-        selectedCamera,
-        "/known_faces/albums",
-        { camera_id: selectedCamera.id }
-      );
+      const data = await apiPost<{ albums?: string[] }>("/known_faces/albums", {
+        camera_id: selectedCamera.id,
+      });
       setAlbums(data.albums || []);
     } catch (error: any) {
       console.error("Error fetching albums:", error);
@@ -167,7 +164,6 @@ const KnownFaces = () => {
     setImages([]);
     try {
       const response = await apiFetch(
-        selectedCamera,
         `/known_faces/images/${selectedCamera.id}/${encodeURIComponent(
           selectedAlbum
         )}`
@@ -259,7 +255,7 @@ const KnownFaces = () => {
         formData.append("files", file);
       });
 
-      await apiFetch(selectedCamera, "/known_faces/upload", {
+      await apiFetch("/known_faces/upload", {
         method: "POST",
         body: formData,
       });
@@ -303,7 +299,7 @@ const KnownFaces = () => {
 
     setDeleting(true);
     try {
-      await apiPost(selectedCamera, "/known_faces/delete", {
+      await apiPost("/known_faces/delete", {
         camera_id: selectedCamera.id,
         album_name: selectedAlbum,
         image_name: imageToDelete.name,

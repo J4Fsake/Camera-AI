@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ShieldAlert, Video } from "lucide-react";
 
 type EventRow = Pick<
   Tables<"events">,
@@ -21,6 +23,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
 
 /** Last intrusion events written by CameraServer (table `events`, RLS: own cameras only). */
 export function RecentEvents({ cameraNames }: { cameraNames: Record<string, string> }) {
+  const navigate = useNavigate();
   const [events, setEvents] = useState<EventRow[]>([]);
   const [unavailable, setUnavailable] = useState(false);
 
@@ -47,6 +50,25 @@ export function RecentEvents({ cameraNames }: { cameraNames: Record<string, stri
   }, []);
 
   if (unavailable) return null;
+
+  // The playback page starts 5 s before the event.
+  const openPlayback = (event: EventRow) => {
+    const when = new Date(event.started_at);
+    const date = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, "0")}-${String(
+      when.getDate()
+    ).padStart(2, "0")}`;
+    navigate("/video-playback", {
+      state: {
+        camera: {
+          id: event.camera_id,
+          name: cameraNames[event.camera_id] ?? "Camera",
+          location: null,
+        },
+        date,
+        at: when.getTime() / 1000,
+      },
+    });
+  };
 
   return (
     <Card className="mt-8">
@@ -86,6 +108,15 @@ export function RecentEvents({ cameraNames }: { cameraNames: Record<string, stri
                       </Badge>
                     ))}
                   </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto h-7"
+                    onClick={() => openPlayback(event)}
+                  >
+                    <Video className="h-4 w-4 mr-1" />
+                    Xem video
+                  </Button>
                 </li>
               );
             })}

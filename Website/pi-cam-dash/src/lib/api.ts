@@ -1,19 +1,18 @@
 import { supabase } from "@/integrations/supabase/client";
 
 /**
- * Client for the CameraServer API.
+ * Client for the CameraServer API, and the only place that builds server URLs.
  *
- * `cameras.stream_url` stores the server *base URL* (e.g. `http://192.168.1.10:8000`). Older rows may
- * still hold a full stream URL (`.../stream`, `.../video_stream?...`); `serverBaseUrl` strips that so
- * every page builds endpoint URLs the same way.
+ * The base URL is one global setting, `VITE_API_BASE_URL` (docs/adr/0003-api-base-url.md): one server
+ * serves every camera. `cameras.stream_url` is no longer read.
  *
  * Every call carries the user's Supabase access token as `Authorization: Bearer`. `<img>`/`<video>`
- * cannot send headers, so they get short-lived tokens from `getStreamUrl` / `getPlaybackToken`.
+ * cannot send headers, so they get short-lived tokens from `getStreamUrl` / `getPlaybackUrl`.
  */
 
+/** What the API needs to know about a camera. */
 export interface ServerCamera {
   id: string;
-  stream_url: string;
 }
 
 export class ApiError extends Error {
@@ -26,18 +25,26 @@ export class ApiError extends Error {
   }
 }
 
-export function serverBaseUrl(streamUrl: string): string {
-  const raw = (streamUrl || "").trim();
-  if (!raw) throw new ApiError(0, "Camera chưa có địa chỉ server");
+const DEV_DEFAULT_API_BASE_URL = "http://localhost:8000";
+
+/** `VITE_API_BASE_URL` without query, hash or trailing `/`; a path prefix (reverse proxy) is kept. */
+export function apiBaseUrl(): string {
+  let raw = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").trim();
+  if (!raw && import.meta.env.DEV) raw = DEV_DEFAULT_API_BASE_URL;
+  if (!raw) throw new ApiError(0, "Chưa cấu hình VITE_API_BASE_URL (địa chỉ CameraServer)");
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new ApiError(0, `Địa chỉ server không hợp lệ: ${raw}`);
+    throw new ApiError(0, `VITE_API_BASE_URL không hợp lệ: ${raw}`);
   }
-  // Drop a legacy stream path and any query/hash; keep a base path (reverse proxy under /api etc.).
-  const path = url.pathname.replace(/\/(video_)?stream(\/.*)?$/, "").replace(/\/+$/, "");
-  return `${url.origin}${path}`;
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+/** Absolute URL of a server path (`/video_days`). Paths the server returns may already be absolute. */
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${apiBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
 async function accessToken(): Promise<string> {
@@ -48,16 +55,11 @@ async function accessToken(): Promise<string> {
   return session.access_token;
 }
 
-/** `fetch` against the camera's server with the user's bearer token. Throws ApiError on non-2xx. */
-export async function apiFetch(
-  camera: Pick<ServerCamera, "stream_url">,
-  path: string,
-  init: RequestInit = {}
-): Promise<Response> {
+/** `fetch` against the server with the user's bearer token. Throws ApiError on non-2xx. */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${await accessToken()}`);
-  const url = `${serverBaseUrl(camera.stream_url)}${path.startsWith("/") ? path : `/${path}`}`;
-  const response = await fetch(url, { ...init, headers });
+  const response = await fetch(apiUrl(path), { ...init, headers });
   if (!response.ok) {
     let detail = response.statusText;
     try {
@@ -72,12 +74,8 @@ export async function apiFetch(
 }
 
 /** POST a JSON body and parse the JSON answer. */
-export async function apiPost<T = unknown>(
-  camera: Pick<ServerCamera, "stream_url">,
-  path: string,
-  body?: unknown
-): Promise<T> {
-  const response = await apiFetch(camera, path, {
+export async function apiPost<T = unknown>(path: string, body?: unknown): Promise<T> {
+  const response = await apiFetch(path, {
     method: "POST",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -95,32 +93,103 @@ export interface StreamSession {
 /** Fresh live-view URL. The token only has to be used within ~60 s; an open stream keeps running. */
 export async function getStreamUrl(camera: ServerCamera): Promise<StreamSession> {
   const data = await apiPost<{ token: string; stream_url: string }>(
-    camera,
     `/cameras/${encodeURIComponent(camera.id)}/stream-token`
   );
-  return { url: `${serverBaseUrl(camera.stream_url)}${data.stream_url}`, token: data.token };
+  return { url: apiUrl(data.stream_url), token: data.token };
 }
 
-export async function closeStream(camera: ServerCamera, token: string): Promise<void> {
-  await apiPost(camera, "/close_stream", { token });
+export async function closeStream(token: string): Promise<void> {
+  await apiPost("/close_stream", { token });
 }
 
-/** Token for `<video src=".../play_video?...&token=">`; `expires_in` is in seconds. */
-export async function getPlaybackToken(
-  camera: ServerCamera
-): Promise<{ token: string; expires_in: number }> {
-  return apiPost(camera, `/cameras/${encodeURIComponent(camera.id)}/playback-token`);
+export type RecordingMode = "media_server" | "legacy_ws";
+
+export interface RecordingRange {
+  /** Epoch seconds. */
+  start: number;
+  end: number;
 }
 
-export function playVideoUrl(camera: ServerCamera, filename: string, token: string): string {
-  const params = new URLSearchParams({ camera_id: camera.id, filename, token });
-  return `${serverBaseUrl(camera.stream_url)}/play_video?${params.toString()}`;
+export interface Recordings {
+  /** Where the server records: tells nothing the website must act on, except what it can delete. */
+  mode: RecordingMode;
+  ranges: RecordingRange[];
+  /** Longest video one playback URL covers. */
+  chunkMaxSeconds: number;
+}
+
+interface RecordingsResponse {
+  mode: RecordingMode;
+  ranges: { start: string; end: string }[];
+  chunk_max_seconds: number;
+}
+
+/** Time spans with recorded video between `from` and `to` (both optional), oldest first. */
+export async function getRecordings(
+  camera: ServerCamera,
+  from?: Date,
+  to?: Date
+): Promise<Recordings> {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from.toISOString());
+  if (to) params.set("to", to.toISOString());
+  const qs = params.toString();
+  const query = qs ? `?${qs}` : "";
+  const response = await apiFetch(`/cameras/${encodeURIComponent(camera.id)}/recordings${query}`);
+  const data = (await response.json()) as RecordingsResponse;
+  return {
+    mode: data.mode,
+    chunkMaxSeconds: data.chunk_max_seconds,
+    ranges: data.ranges.map((r) => ({ start: Date.parse(r.start) / 1000, end: Date.parse(r.end) / 1000 })),
+  };
+}
+
+export interface PlaybackChunk {
+  /** Absolute URL for `<video src>` (carries a short-lived playback token). */
+  url: string;
+  /** Epoch seconds the media at `offsetSeconds` corresponds to; later than asked when it fell in a gap. */
+  start: number;
+  /** Seconds of video the URL covers after `offsetSeconds`. */
+  durationSeconds: number;
+  /** Seek here after the video loads (0 when the server cuts the video at `start` itself). */
+  offsetSeconds: number;
+  /** Seconds until the URL's token expires. */
+  expiresIn: number;
+}
+
+/**
+ * URL that plays from `start` (epoch seconds). The server cuts the video there (or says where to seek),
+ * so seeking is one call; when the video ends, ask again for `start + durationSeconds`.
+ */
+export async function getPlaybackUrl(
+  camera: ServerCamera,
+  start: number,
+  durationSeconds?: number
+): Promise<PlaybackChunk> {
+  const params = new URLSearchParams({ start: new Date(start * 1000).toISOString() });
+  if (durationSeconds !== undefined) params.set("duration", String(durationSeconds));
+  const response = await apiFetch(
+    `/cameras/${encodeURIComponent(camera.id)}/playback-url?${params.toString()}`
+  );
+  const data = (await response.json()) as {
+    url: string;
+    start: string;
+    duration_seconds: number;
+    offset_seconds: number;
+    expires_in: number;
+  };
+  return {
+    url: apiUrl(data.url),
+    start: Date.parse(data.start) / 1000,
+    durationSeconds: data.duration_seconds,
+    offsetSeconds: data.offset_seconds,
+    expiresIn: data.expires_in,
+  };
 }
 
 /** Create or rotate the camera's device token. The plaintext is only returned this once. */
 export async function createDeviceToken(camera: ServerCamera): Promise<string> {
   const data = await apiPost<{ device_token: string }>(
-    camera,
     `/cameras/${encodeURIComponent(camera.id)}/device-token`
   );
   return data.device_token;
@@ -139,34 +208,11 @@ export interface CameraStatus {
 
 /** Live state of the camera as seen by the server (the camera websocket), not by this browser. */
 export async function getCameraStatus(camera: ServerCamera): Promise<CameraStatus> {
-  const response = await apiFetch(camera, `/cameras/${encodeURIComponent(camera.id)}/status`);
+  const response = await apiFetch(`/cameras/${encodeURIComponent(camera.id)}/status`);
   return (await response.json()) as CameraStatus;
 }
 
-/**
- * Tell every server the user's cameras point to that their notification accounts changed (the server
- * caches them per user for ~60 s). One call per distinct server; returns how many servers succeeded.
- * Throws only if every server failed.
- */
-export async function refreshNotificationAccounts(
-  cameras: Pick<ServerCamera, "stream_url">[]
-): Promise<number> {
-  const servers = new Map<string, Pick<ServerCamera, "stream_url">>();
-  for (const camera of cameras) {
-    try {
-      servers.set(serverBaseUrl(camera.stream_url), camera);
-    } catch {
-      // camera without a valid server URL: nothing to refresh
-    }
-  }
-  if (servers.size === 0) return 0;
-  const results = await Promise.allSettled(
-    [...servers.values()].map((camera) => apiPost(camera, "/notification-accounts/refresh"))
-  );
-  const ok = results.filter((r) => r.status === "fulfilled").length;
-  if (ok === 0) {
-    const first = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    throw first?.reason instanceof Error ? first.reason : new ApiError(0, "Không gọi được server");
-  }
-  return ok;
+/** Tell the server the user's notification accounts changed (it caches them per user for ~60 s). */
+export async function refreshNotificationAccounts(): Promise<void> {
+  await apiPost("/notification-accounts/refresh");
 }

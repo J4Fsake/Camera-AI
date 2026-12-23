@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { apiPost } from "@/lib/api";
+import { apiPost, getRecordings, type RecordingMode } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,9 +26,27 @@ import {
 interface Camera {
   id: string;
   name: string;
-  stream_url: string;
   location: string | null;
 }
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Local calendar day (YYYY-MM-DD) of an epoch-seconds instant. */
+const localDay = (seconds: number) => {
+  const d = new Date(seconds * 1000);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/** Every local day touched by a recorded span, newest first. */
+const daysCovered = (ranges: { start: number; end: number }[]): string[] => {
+  const days = new Set<string>();
+  for (const range of ranges) {
+    // Step by 12 h so no day is skipped across DST changes; the Set removes the repeats.
+    for (let t = range.start; t < range.end; t += 12 * 3600) days.add(localDay(t));
+    days.add(localDay(range.end - 0.001));
+  }
+  return [...days].sort().reverse();
+};
 
 const Videos = () => {
   const navigate = useNavigate();
@@ -36,6 +54,8 @@ const Videos = () => {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [videoDays, setVideoDays] = useState<string[]>([]);
+  // Where the server records; days can only be deleted from here when it is the server's own files.
+  const [recordingMode, setRecordingMode] = useState<RecordingMode | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingDays, setLoadingDays] = useState(false);
 
@@ -61,7 +81,7 @@ const Videos = () => {
 
       const { data, error } = await supabase
         .from("cameras")
-        .select("id, name, stream_url, location")
+        .select("id, name, location")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false });
 
@@ -84,10 +104,17 @@ const Videos = () => {
     setVideoDays([]);
 
     try {
-      const data = await apiPost<{ days?: string[] }>(camera, "/video_days", {
-        camera_id: camera.id,
-      });
-      setVideoDays(data.days || []);
+      const recordings = await getRecordings(camera);
+      setRecordingMode(recordings.mode);
+      if (recordings.mode === "legacy_ws") {
+        // Day folders of the server's own recorder (also what /videos/delete takes).
+        const data = await apiPost<{ days?: string[] }>("/video_days", {
+          camera_id: camera.id,
+        });
+        setVideoDays(data.days || []);
+      } else {
+        setVideoDays(daysCovered(recordings.ranges));
+      }
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -104,7 +131,7 @@ const Videos = () => {
 
     setDeleting(true);
     try {
-      await apiPost(selectedCamera, "/videos/delete", {
+      await apiPost("/videos/delete", {
         camera_id: selectedCamera.id,
         day: dayToDelete,
       });
@@ -214,6 +241,7 @@ const Videos = () => {
                 onClick={() => {
                   setSelectedCamera(null);
                   setVideoDays([]);
+                  setRecordingMode(null);
                 }}
               >
                 <ArrowLeft className="h-4 w-4 mr-2" />
@@ -252,14 +280,16 @@ const Videos = () => {
                           <Calendar className="h-5 w-5 text-primary" />
                           {day}
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={(e) => openDeleteDialog(day, e)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        {recordingMode === "legacy_ws" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={(e) => openDeleteDialog(day, e)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
