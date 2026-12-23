@@ -122,6 +122,9 @@ def main():
     ap.add_argument("--server-pid", type=int, help="PID to sample when --server-url is used")
     ap.add_argument("--metrics-token", help="bearer token for /metrics, if the server requires one")
     ap.add_argument("--json", help="also write the raw result here")
+    ap.add_argument("--face", choices=["on", "off"], default=None,
+                    help="offline server: override face recognition for AI scenarios (A/B reference)")
+    ap.add_argument("--gallery", help="offline server: dir with known_faces/ + known_face_embeddings/ to preload")
     args = ap.parse_args()
     if not args.video:
         sys.exit("--video (or $BENCH_VIDEO) is required")
@@ -145,7 +148,9 @@ def main():
             server_proc = subprocess.Popen(
                 [py, str(HERE / "run_server_offline.py"), "--ai", "on" if ai else "off",
                  "--port", str(args.port), "--device-token", args.device_token,
-                 "--jwt-secret", args.jwt_secret],
+                 "--jwt-secret", args.jwt_secret,
+                 *(["--face", args.face] if args.face else []),
+                 *(["--gallery", args.gallery] if args.gallery else [])],
                 cwd=REPO / "CameraServer")
             procs.append(server_proc)
             pid = server_proc.pid
@@ -226,7 +231,8 @@ def main():
         n_det, (det50, det95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "detect")
         n_enc, (enc50, enc95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "encode_mjpeg")
         _, (trk50, trk95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "track")
-        _, (fac50, fac95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "face")
+        n_face, (fac50, fac95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "face")
+        face_dropped = metric_sum(after, "face_dropped_total") - metric_sum(before, "face_dropped_total")
         _, (rec50, rec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "record")
         _, (dec50, dec95) = histogram_quantiles(before, after, "pipeline_stage_seconds", "decode")
         mj_frames = sum(metric_sum(after, "mjpeg_frames_sent_total", camera=c)
@@ -242,14 +248,19 @@ def main():
         raw = [v["raw_fps_per_viewer"] for v in views]
 
         inference = (f"{fmt(ms(det50))} / {fmt(ms(det95))}" if n_det else "-")
-        notes = [f"{args.duration:.0f} s, {n_cam} cam, {viewers_per_cam * n_cam} viewer, AI {'on' if ai else 'off'}"]
+        face_on = ai and args.face != "off"
+        notes = [f"{args.duration:.0f} s, {n_cam} cam, {viewers_per_cam * n_cam} viewer, AI {'on' if ai else 'off'}"
+                 + ("" if not ai else f", face {'on' if face_on else 'off'}")
+                 + (f", gallery {Path(args.gallery).name}" if args.gallery else "")]
         notes.append(f"decode p50 {fmt(ms(dec50), 2)} ms")
         notes.append(f"encode_mjpeg p50/p95 {fmt(ms(enc50))}/{fmt(ms(enc95))} ms, "
                      f"{n_enc:.0f} encodes / {sum(processed):.0f} frames processed")
         if n_det:
             notes.append(f"track p50/p95 {fmt(ms(trk50))}/{fmt(ms(trk95))} ms")
         if fac50 is not None:
-            notes.append(f"face p50/p95 {fmt(ms(fac50))}/{fmt(ms(fac95))} ms")
+            notes.append(f"face p50/p95 {fmt(ms(fac50))}/{fmt(ms(fac95))} ms ({n_face:.0f} crops)")
+        if face_dropped:
+            notes.append(f"{face_dropped:.0f} face crops dropped")
         notes.append(f"record p50 {fmt(ms(rec50), 2)} ms")
         if uniq:
             notes.append(f"viewer fps raw {sum(raw)/len(raw):.0f} / unique {sum(uniq)/len(uniq):.1f}")

@@ -30,6 +30,11 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 | 2026-12-23 | P1-1 (task/P1-1) | S2 | 14.1 | - | **6** | 513 | 3.20 Mbit/s | 38 / 69 ms | 5 viewer; **809 encode / 809 frame** (không nhân theo số viewer); mỗi viewer 14.1 fps thô = duy nhất, 3.2 Mbit/s; MJPEG 71 frame/s gửi (= 5 × 14.1); GET /openapi.json p50/max 2/8 ms |
 | 2026-12-23 | P1-2 (task/P1-2) | S1 | 14.6 | - | 5 | 389 | 3.23 Mbit/s | 31 / 65 ms | **30 s** (không phải 60 s); decode chuyển sang worker, p50 1.3 ms; 394 encode / 394 frame; **13/407 frame bỏ (3%)**, trước 5% (PERF-8 giảm: nhánh AI tắt chỉ ngủ phần còn lại của 1/15 s); GET /openapi.json p50/max 2/14 ms |
 | 2026-12-23 | P1-2 (task/P1-2) | S3 | 14.8 | 65.8 / 96.6 | 992 | 584 | 3.23 Mbit/s | 79 / 198 ms | **30 s**; decode p50 1.4 ms (trên worker, không còn trên event loop); track p50/p95 1.1/1.9 ms; face p50/p95 121/147 ms; 6/406 frame rơi; 1 thông báo; GET /openapi.json p50/max 2/16 ms |
+| 2026-12-23 | A/B "trước" P1-4 (origin/main 8aab80a, face đồng bộ trong worker) | S3 + gallery, face bật | 15.0 | 64.9 / 97.0 | 1037 | 581 | 3.18 Mbit/s | 79 / 157 ms | 60 s; gallery tổng hợp (3 người thật cắt từ video + 17 người ngẫu nhiên, 60 embedding); máy chỉ chạy bench lúc bắt đầu (CPU hệ thống < 25 %, các agent khác lúc đó có bench riêng chạy xen kẽ); face p50/p95 100/145 ms **chạy trong pipeline** (10 crop); 2/857 frame rơi. Lượt lặp lại: 14.8 fps, 12/858 rơi, độ trễ p95 203 ms |
+| 2026-12-23 | P1-4 trên nền 8aab80a (FaceEngine dùng chung, FaceGallery, FaceWorker async + voting, `FACE_ORT_THREADS`=2) | S3 + gallery, face bật | 15.0 | 66.1 / 99.8 | 1013 | 592 | 3.20 Mbit/s | 80 / 110 ms | 60 s, ngay sau dòng trên; face p50/p95 174/197 ms **trên thread FaceWorker** (18 crop: voting cần ≥ 2 kết quả/track), pipeline không chờ; **0/859 frame rơi**; viewer 15.0 fps duy nhất. Lượt trước đó (cùng code, tải nền khác): 12.9 fps, 119 rơi, YOLO p50 97 ms (máy bận). Trước khi giới hạn luồng ORT của face (ORT mặc định = 1 luồng spin/nhân): 14.7 fps ×2, 16-19 rơi, YOLO p95 137-144 ms |
+| 2026-12-23 | A/B "trước" P1-4 (origin/main 8aab80a) | S3, face tắt (tham chiếu) | 15.6 | 69.9 / 136.0 | 980 | 484 | 3.18 Mbit/s | 83 / 156 ms | 60 s; detection bật, face tắt; 43/936 frame rơi |
+| 2026-12-23 | P1-4 trên nền 8aab80a | S3, face tắt (tham chiếu) | 15.0 | 63.1 / 75.0 | 1047 | 452 | 3.20 Mbit/s | 76 / 87 ms | 60 s, ngay sau dòng trên; 0/859 frame rơi. Face bật (dòng P1-4 ở trên) ≈ face tắt: 15.0 vs 15.0 fps, RSS +140 MB (model face) |
+| 2026-12-23 | P1-4 rebase lên main có P1-2 (8692236) | S3 + gallery, face bật | 14.9 | 65.6 / 110.3 | 1014 | 576 | 3.20 Mbit/s | 77 / 130 ms | 60 s, kiểm tra lại sau rebase, máy yên; face p50/p95 181/275 ms trên worker (15 crop); 2/859 frame rơi; upload gallery giữa stream: khựng dài nhất 172 / 234 ms (nền 125 ms) |
 
 ### Nhận xét baseline (chưa tối ưu gì)
 
@@ -48,6 +53,17 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 - Số đo trên nhánh P1-1 trước khi rebase lên P0-4 (auth) và P1-3 (ByteTrack): S1/S2 tắt AI nên P1-3 không ảnh hưởng; P0-4 chỉ đổi cách lấy stream token lúc kết nối.
 - "Pipeline FPS" ~14.1 vẫn < 15 vì PERF-8 (nhánh AI tắt ngủ `1/15` s và bỏ frame), ngoài phạm vi P1-1.
 - Công cụ đo đổi theo: `sim_viewers.py` cắt part theo `Content-Length` (server gửi từ P1-1) và dừng đúng hạn cả khi không có byte nào tới (server mới không gửi gì khi camera ngừng); `sim_cameras` chạy dư 20 s để không tắt trước khi cửa sổ đo kết thúc; `run_bench.py` in thêm số encode/số frame và độ trễ `GET /openapi.json`.
+
+### P1-4: cập nhật gallery giữa lúc stream (khựng hình)
+
+Đo bằng script tạm (không commit): server offline S3 face bật + gallery trên, camera 15 fps, poll `/metrics` ~20 Hz, rồi upload 1 ảnh mặt vào `person_01` qua `POST /known_faces/upload` hai lần (lần 1 "lạnh", lần 2 "ấm"). "Khựng" = khoảng dài nhất giữa hai lần poll thấy `camera_frames_processed_total` tăng (nền khi không upload: 170-250 ms do chu kỳ poll). Chạy liền nhau, máy yên.
+
+| Code | Upload | Thời gian request | Khựng dài nhất | FPS trong [bắt đầu, kết thúc + 5 s] |
+|---|---|---|---|---|
+| origin/main 8aab80a | lần 1 / lần 2 | 703 / 547 ms | **703 / 594 ms** | 13.0 / 12.7 |
+| P1-4 | lần 1 / lần 2 | 969 / 1000 ms | **172 / 235 ms** (= nền) | 15.1 / 14.5 |
+
+Trước P1-4 upload chạy embedding ngay trên event loop (PERF-9: WS ingest và `/metrics` đứng suốt request) rồi worker tạo lại `FaceRecognizer` (load lại RetinaFace + ArcFace, PERF-3). Sau P1-4 embedding chạy trong threadpool, gallery mới được gán nguyên tử, không load model; request dài hơn một chút vì tranh CPU với pipeline đang chạy tiếp. Cùng process chỉ có 1 bộ model face: kiểm tra trong process với 2 camera + 1 upload → `RetinaFace`/`ArcFace` mỗi loại khởi tạo 1 lần, 1 dòng log `Face models loaded … (load #1)`; track được xác nhận `person_01` sau 2 phiếu.
 
 ## Kịch bản chuẩn
 

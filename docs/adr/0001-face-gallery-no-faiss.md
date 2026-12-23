@@ -1,0 +1,7 @@
+# ADR 0001 — Face gallery: ma trận brute-force, chưa dùng FAISS
+
+- **Trạng thái:** Chấp nhận (P1-4, 2026-12-23)
+- **Bối cảnh:** Mỗi camera có một gallery khuôn mặt đã biết (`known_face_embeddings/<camera>/<người>/*.npy`, ArcFace 512 chiều, đã L2-normalize). Trước P1-4, so khớp là hai vòng `for` Python O(N·M) và mỗi lần cập nhật gallery lại load lại RetinaFace + ArcFace. Quy mô thực tế: hộ gia đình / văn phòng nhỏ, vài chục người, mỗi người vài ảnh (K < 1000 embedding).
+- **Quyết định:** `FaceGallery` (`app/ai/recognizers/face_gallery.py`) giữ một ma trận `K×D` float32 bất biến; `match(q)` là một phép `matrix @ q` + `argmax` (với K = 1000, D = 512: ~0.5 MFLOP, dưới 1 ms trên CPU, nhỏ hơn nhiều so với RetinaFace + ArcFace ~80–100 ms mỗi crop). Cập nhật = dựng gallery mới rồi gán nguyên tử, không khoá khi đọc. **Không** thêm FAISS/Annoy.
+- **Lý do:** FAISS thêm một dependency native (wheel theo nền tảng, khó cài trên Windows/ARM), cần quản lý index và cập nhật incremental, trong khi ở K < ~10⁴ brute-force chính xác (không xấp xỉ) và đủ nhanh. Tính đúng của kết quả được kiểm bằng test so với vòng lặp cũ (`tests/test_face_pipeline.py`).
+- **Khi nào xem lại:** gallery một camera vượt ~10⁴–10⁵ embedding, hoặc gallery dùng chung nhiều camera / nhận diện xuyên camera, hoặc p95 của `match` vượt vài ms. Khi đó thay phần thân `FaceGallery.match` bằng `faiss.IndexFlatIP` (vẫn chính xác) rồi mới tới IVF/HNSW; giao diện `match(q) -> FaceMatch` giữ nguyên.

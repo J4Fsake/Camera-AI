@@ -21,14 +21,18 @@ from app.services.camera_service import CameraManager  # noqa: E402
 from app.services.restricted_zone_service import RestrictedZoneService  # noqa: E402
 from app.services.face_embedding_service import FaceEmbeddingService  # noqa: E402
 from app.services.face_recognition_service import FaceRecognitionService  # noqa: E402
+from app.services.face_worker import get_face_worker  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 
+# One FaceEngine (RetinaFace + ArcFace, loaded lazily on first use) shared by uploads and by the
+# FaceWorker pool that recognizes faces for every camera.
+face_worker = get_face_worker()
 face_embedding_service = FaceEmbeddingService()
 face_recognition_service = FaceRecognitionService(face_embedding_service)
 zone_service = RestrictedZoneService()
-camera_manager = CameraManager(zone_service, face_recognition_service)
+camera_manager = CameraManager(zone_service, face_recognition_service, face_worker)
 
 
 @asynccontextmanager
@@ -44,6 +48,7 @@ async def lifespan(app: FastAPI):
     yield
     # Finalize every open mp4 segment (meta.json "end") and stop the recorder threads.
     await asyncio.to_thread(camera_manager.stop_all)
+    face_worker.stop()  # after the recorders stopped: nothing submits any more
     logger.info("Camera server stopped")
 
 

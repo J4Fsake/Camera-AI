@@ -48,6 +48,16 @@ frame interval to the measured latency.
 The simulators also eat CPU on the same machine (a few % of a core per camera for JPEG encoding); that
 is not included in the server CPU figure but does share the cores.
 
+Face recognition options (offline server only):
+
+* `--face off` keeps person detection on but turns face recognition off (A/B reference for S3/S4);
+* `--gallery DIR` copies `DIR/known_faces/` and `DIR/known_face_embeddings/` (layout
+  `<camera uuid>/<person>/*.jpg|*.npy`) into the server's scratch data dir. Without a gallery every
+  face is "Unknown" and, since P1-4, no face job runs at all (empty gallery = nothing to match), so
+  benchmark face recognition with a gallery. Build it from face crops of your test video in a temp
+  dir outside git; never use real people's photos from `CameraServer/storage/known_faces`.
+* On Windows set `PYTHONUTF8=1` when the output is piped/redirected (uniface prints `✓`, see OPS-9).
+
 ## Run the pieces by hand
 
 ```bash
@@ -101,10 +111,12 @@ per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces b
 | `camera_frames_processed_total` | counter | camera |
 | `camera_frames_dropped_total` | counter | camera, stage (`decode` (worker, since P1-2), `ingest_queue`, `worker_drain`, `idle` = queued when the camera went IDLE) |
 | `camera_pipeline_fps` | gauge | camera |
-| `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record`, `encode_mjpeg`) |
+| `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record`, `encode_mjpeg`); since P1-4 `face` is timed on the FaceWorker thread (detect+embed+match per crop), not in the pipeline |
 | `mjpeg_viewers` | gauge | camera |
 | `mjpeg_frames_sent_total`, `mjpeg_bytes_sent_total` | counter | camera |
 | `event_queue_depth` | gauge | camera |
+| `face_queue_depth` | gauge | — (one FaceWorker queue shared by all cameras) |
+| `face_dropped_total` | counter | camera (crop dropped because the FaceWorker queue was full) |
 | `notifications_total` | counter | channel (`gmail`, `telegram`, `queue`), status (`ok`, `error`, `dropped`) |
 
 Set `METRICS_TOKEN` in `CameraServer/.env` to require `Authorization: Bearer <token>` (empty = open;

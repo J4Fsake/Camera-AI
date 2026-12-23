@@ -131,6 +131,24 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("RECORDER_EVICT_AFTER_SECONDS"),
     )
 
+    # ---- Face recognition (async FaceWorker; thresholds get tuned in P3-2) ----
+    # Cosine similarity a gallery match needs to count as a vote for that person.
+    face_threshold: float = Field(default=0.5, ge=-1.0, le=1.0, validation_alias=AliasChoices("FACE_THRESHOLD"))
+    # Person boxes smaller than this (width or height, px) are neither recognized nor drawn.
+    face_min_box_px: int = Field(default=40, ge=1, validation_alias=AliasChoices("FACE_MIN_BOX_PX"))
+    # Quality filter: detected faces smaller than this (px) or with a lower detector score are ignored.
+    face_min_face_px: int = Field(default=16, ge=0, validation_alias=AliasChoices("FACE_MIN_FACE_PX"))
+    face_min_det_score: float = Field(default=0.5, ge=0.0, le=1.0, validation_alias=AliasChoices("FACE_MIN_DET_SCORE"))
+    # Attempts per track before it stays "Unknown"; seconds between retries once the first votes are in.
+    face_max_attempts: int = Field(default=10, ge=1, validation_alias=AliasChoices("FACE_MAX_ATTEMPTS"))
+    face_retry_interval: float = Field(default=2.0, ge=0.0, validation_alias=AliasChoices("FACE_RETRY_INTERVAL"))
+    # Worker threads and queue size of the process-wide FaceWorker (full queue = crop dropped).
+    face_workers: int = Field(default=1, ge=1, le=16, validation_alias=AliasChoices("FACE_WORKERS"))
+    face_queue_size: int = Field(default=8, ge=1, le=1024, validation_alias=AliasChoices("FACE_QUEUE_SIZE"))
+    # ONNX Runtime intra-op threads per face model (0 = ORT default: one spinning thread per core,
+    # which competes with YOLO running at the same time).
+    face_ort_threads: int = Field(default=2, ge=0, le=64, validation_alias=AliasChoices("FACE_ORT_THREADS"))
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,

@@ -10,5 +10,7 @@ def test_app_starts_without_models():
         assert app.state.camera_manager.all_camera_ids() == []
         assert client.get("/openapi.json").status_code == 200
     # Heavy detectors must not be instantiated at import/startup.
-    assert app.state.face_embedding_service._detector is None
-    assert app.state.face_embedding_service._recognizer is None
+    from app.ai.recognizers.face_engine import get_face_engine
+
+    assert app.state.face_embedding_service.engine is get_face_engine()
+    assert not get_face_engine().loaded

@@ -442,8 +442,8 @@
   },
   {
    "type": "timeseries",
-   "title": "Face queue depth (available after P1-4)",
-   "description": "",
+   "title": "Face worker queue / drops",
+   "description": "face_queue_depth: crops waiting for the shared FaceWorker; drops/s: crops dropped because the queue was full (face_dropped_total)",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -479,6 +479,15 @@
      "expr": "sum(face_queue_depth)",
      "legendFormat": "depth",
      "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum by (camera) (rate(face_dropped_total[1m]))",
+     "legendFormat": "dropped/s {{camera}}",
+     "refId": "B"
     }
    ]
   },
