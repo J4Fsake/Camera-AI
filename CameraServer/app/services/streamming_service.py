@@ -4,8 +4,10 @@ import json
 import logging
 import time
 import threading
-from datetime import datetime
-from queue import Queue, Empty
+from datetime import datetime, timedelta
+from queue import Queue, Empty, Full
+
+import numpy as np
 
 
 from app.core.config import RECORDINGS_PATH, settings
@@ -13,6 +15,7 @@ from app.core.metrics import (
     EVENT_QUEUE_DEPTH, FRAMES_DROPPED, FRAMES_PROCESSED, MJPEG_VIEWERS, PIPELINE_FPS, stage_timer,
 )
 from app.services.frame_hub import FrameHub
+from app.services.recorder_lifecycle import RecorderLifecycle, RecorderState
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.uniface_recognizer import FaceRecognizer
 
@@ -30,13 +33,25 @@ logger = logging.getLogger(__name__)
 
 
 class StreamRecorder:
+    """One camera: ingest queue → worker thread (decode, AI, record, MJPEG) + event thread.
+
+    Created by ``CameraManager.get_or_create`` (camera websocket only). Lifecycle (``self.lifecycle``):
+    ACTIVE while frames arrive; ``mark_idle`` (disconnect / idle timeout) finalizes the open segment;
+    the next frame opens a new one; ``stop`` ends the threads (the worker finalizes its segment on exit).
+    The mp4 writer is only ever touched by the worker thread, so it is released exactly once.
+    """
+
     def __init__(self, camera_id: str,
-                 frame_skip=None, rotate_seconds=60, fixed_fps=15):
+                 frame_skip=None, rotate_seconds=60, fixed_fps=15, clock=time.monotonic):
 
         self.camera_id = camera_id
         self.user_id = CameraRepository.get_user_id(camera_id)
-        self.noti_accounts = NotificationAccountRepository.get_by_user_id(self.user_id)
-        self.notification_service = NotificationService(self.noti_accounts)
+        if not self.user_id:
+            from app.services.camera_service import CameraNotFound
+
+            raise CameraNotFound(camera_id)
+        self.lifecycle = RecorderLifecycle(clock)
+        self._finalize_requested = threading.Event()
 
         self.frame_skip = max(1, int(frame_skip or settings.frame_skip))
         self.frame_id = 0
@@ -116,20 +131,85 @@ class StreamRecorder:
                             jpeg_quality=settings.mjpeg_quality)
         MJPEG_VIEWERS.labels(camera_id).set_function(lambda: self.hub.viewer_count)
 
-        threading.Thread(target=self._worker_loop, daemon=True).start()
-        threading.Thread(target=self._event_worker, daemon=True).start()
+        # Last: it starts a thread of its own, which would leak if a model above failed to load.
+        self.noti_accounts = NotificationAccountRepository.get_by_user_id(self.user_id)
+        self.notification_service = NotificationService(self.noti_accounts)
+
+        short = camera_id[:8]
+        self._threads = [
+            threading.Thread(target=self._worker_loop, name=f"recorder-{short}", daemon=True),
+            threading.Thread(target=self._event_worker, name=f"events-{short}", daemon=True),
+        ]
+        for t in self._threads:
+            t.start()
 
     # ==============================================================
     # Camera client → push frame
     # ==============================================================
-    def push_frame(self, frame_bgr):
+    def push_frame(self, jpeg: bytes, received_at=None):
+        """Called on the event loop for every websocket frame: no decoding here, only a queue put.
+        Drop-oldest; the worker decodes the item it actually processes."""
+        transition = self.lifecycle.on_frame()
+        if transition is None:   # stopped
+            return
+        if transition:
+            logger.info("Camera %s: frames resumed (ACTIVE)", self.camera_id)
+        item = (jpeg, received_at if received_at is not None else time.time())
         try:
             if self.in_queue.full():
                 self.in_queue.get_nowait()
                 FRAMES_DROPPED.labels(self.camera_id, "ingest_queue").inc()
-            self.in_queue.put_nowait(frame_bgr)
-        except:
+            self.in_queue.put_nowait(item)
+        except (Empty, Full):
             pass
+
+    def on_connect(self):
+        if self.lifecycle.on_connect():
+            logger.info("Camera %s: connected (ACTIVE)", self.camera_id)
+
+    def mark_idle(self, reason: str) -> bool:
+        """ACTIVE → IDLE: drop frames queued before the disconnect and ask the worker to finalize the
+        open segment. Thread-safe, cheap (safe on the event loop). Returns True if the state changed."""
+        if not self.lifecycle.go_idle():
+            return False
+        while True:
+            try:
+                if self.in_queue.get_nowait() is not None:
+                    FRAMES_DROPPED.labels(self.camera_id, "idle").inc()
+            except Empty:
+                break
+        self._finalize_requested.set()
+        self.avg_fps = 0
+        PIPELINE_FPS.labels(self.camera_id).set(0)
+        logger.info("Camera %s: IDLE (%s)", self.camera_id, reason)
+        return True
+
+    def status(self) -> dict:
+        snap = self.lifecycle.snapshot()
+        now = self.lifecycle.now()
+        active = snap.state is RecorderState.ACTIVE
+        with self.state_lock:
+            pd, fr = bool(self.person_detection_enabled), bool(self.face_recognition_enabled)
+        return {
+            "state": snap.state.value,
+            "online": active,
+            "last_frame_age_seconds": None if snap.last_frame_at is None else round(now - snap.last_frame_at, 1),
+            "fps": round(self.avg_fps, 1) if active else 0.0,
+            "viewers": self.hub.viewer_count,
+            "person_detection_enabled": pd,
+            "face_recognition_enabled": fr,
+        }
+
+    def _decode(self, jpeg: bytes):
+        try:
+            with stage_timer("decode"):
+                frame = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+        except Exception as e:
+            logger.warning("Camera %s: frame decode error: %s", self.camera_id, e)
+            frame = None
+        if frame is None:
+            FRAMES_DROPPED.labels(self.camera_id, "decode").inc()
+        return frame
 
     # ==============================================================
     # Main loop
@@ -144,39 +224,68 @@ class StreamRecorder:
         on detection frames, where the boxes match the pixels. ``frame_skip=1`` removes the lag at
         the cost of one inference per frame.
         """
+        try:
+            self._worker_body()
+        except Exception:
+            logger.exception("Camera %s: worker crashed", self.camera_id)
+        finally:
+            # The only place besides rotation / mark_idle that releases the writer: same thread.
+            self._finalize_segment()
+
+    def _worker_body(self):
         tracked = []
 
         while self.is_running:
+            if self._finalize_requested.is_set():
+                self._finalize_requested.clear()
+                self._finalize_segment()
+                tracked = []
+                self.tracker.reset()
+
             try:
-                frame = self.in_queue.get(timeout=0.5)
+                item = self.in_queue.get(timeout=0.5)
             except Empty:
+                continue
+            if item is None:   # stop() wake-up
+                continue
+
+            started = time.monotonic()
+            with self.state_lock:
+                pd_enabled = self.person_detection_enabled
+                fr_enabled = self.face_recognition_enabled
+
+            if not pd_enabled:
+                # Drop old frames → keep latest (before decoding, so dropped frames cost nothing)
+                while True:
+                    try:
+                        newer = self.in_queue.get_nowait()
+                    except Empty:
+                        break
+                    if newer is not None:
+                        item = newer
+                        FRAMES_DROPPED.labels(self.camera_id, "worker_drain").inc()
+
+            frame = self._decode(item[0])
+            if frame is None:
                 continue
 
             self._update_fps()
             FRAMES_PROCESSED.labels(self.camera_id).inc()
-
-            with self.state_lock:
-                pd_enabled = self.person_detection_enabled
-                fr_enabled = self.face_recognition_enabled
 
             if not pd_enabled:
                 if tracked:  # detection was switched off: forget stale tracks
                     tracked = []
                     self.tracker.reset()
 
-                # Drop old frames → keep latest
-                while not self.in_queue.empty():
-                    try:
-                        frame = self.in_queue.get_nowait()
-                        FRAMES_DROPPED.labels(self.camera_id, "worker_drain").inc()
-                    except Empty:
-                        break
-
                 with stage_timer("draw"):
                     self.drawer.draw_fps(frame, self.avg_fps)
                 self._write_video(frame)
                 self._publish(frame)
-                time.sleep(1 / self.fixed_fps)
+                # Cap at fixed_fps (the recording is written at that rate, see P1-6), counting the time
+                # spent on this frame: since decoding moved here, a flat sleep(1/fps) fell below 15 fps.
+                remaining = 1 / self.fixed_fps - (time.monotonic() - started)
+                if remaining > 0:
+                    time.sleep(remaining)
                 continue
 
             if pd_enabled:
@@ -407,7 +516,8 @@ class StreamRecorder:
         now = time.time()
         if now - self.fps_start_time >= 1.0:
             self.avg_fps = self.fps_counter / (now - self.fps_start_time)
-            PIPELINE_FPS.labels(self.camera_id).set(self.avg_fps)
+            if self.is_running:  # stopped: detach_metrics() removed the series, don't re-create it
+                PIPELINE_FPS.labels(self.camera_id).set(self.avg_fps)
             self.fps_counter = 0
             self.fps_start_time = now
 
@@ -422,17 +532,43 @@ class StreamRecorder:
             self.out.write(frame)
             self.frame_count_for_rotation += 1
 
-    def _init_writer(self, frame):
-        if self.out:
-            self.out.release()
+    def _finalize_segment(self):
+        """Release the open writer (moov atom written, file playable) and set ``end`` in meta.json.
+        Worker thread only; a no-op when no segment is open."""
+        out = self.out
+        self.frame_count_for_rotation = 0
+        if out is None:
+            return
+        try:
+            out.release()
+        except Exception:
+            logger.exception("Camera %s: releasing the video writer failed", self.camera_id)
+        try:
             self._update_meta_end()
+        except Exception:
+            logger.exception("Camera %s: updating meta.json failed", self.camera_id)
+        if self.current_meta:
+            logger.info("Camera %s: segment finalized: %s", self.camera_id, self.current_meta.get("file"))
+        self.current_meta = None
+        self.out = None   # last, so "out is None" means the file and meta.json are complete
 
-        date_dir = datetime.now().strftime("%Y-%m-%d")
+    def _init_writer(self, frame):
+        self._finalize_segment()
+
+        now = datetime.now()
+        date_dir = now.strftime("%Y-%m-%d")
         self.current_date_dir = os.path.join(self.record_dir, date_dir)
         os.makedirs(self.current_date_dir, exist_ok=True)
 
-        filename = f"record_{datetime.now().strftime('%H%M%S')}.mp4"
-        path = os.path.join(self.current_date_dir, filename)
+        # A reconnect within the same second (segment finalized on disconnect, new one opened) must not
+        # overwrite the previous file: take the next free second (names stay record_HHMMSS.mp4).
+        start = now
+        for _ in range(60):
+            filename = f"record_{start.strftime('%H%M%S')}.mp4"
+            path = os.path.join(self.current_date_dir, filename)
+            if not os.path.exists(path) or start.date() != now.date():
+                break
+            start += timedelta(seconds=1)
 
         fourcc = cv2.VideoWriter_fourcc(*'avc1')
         h, w = frame.shape[:2]
@@ -441,7 +577,7 @@ class StreamRecorder:
         logger.info("Camera %s: recording started: %s", self.camera_id, path)
 
         self.current_meta = {
-            "start": datetime.now().strftime("%H:%M:%S"),
+            "start": now.strftime("%H:%M:%S"),
             "end": None,
             "file": filename
         }
@@ -497,9 +633,39 @@ class StreamRecorder:
     # ==============================================================
     # Stop
     # ==============================================================
-    def stop(self):
+    def request_stop(self):
+        """Ask the threads to exit (non-blocking). The worker finalizes its segment on the way out;
+        MJPEG viewers' iterators end (hub closed)."""
+        if not self.lifecycle.stop():
+            return
         self.is_running = False
         self.hub.close()
-        if self.out:
-            self._update_meta_end()
-            self.out.release()
+        self.notification_service.stop()
+        try:
+            self.in_queue.put_nowait(None)   # wake the worker now instead of after its 0.5 s timeout
+        except Full:
+            pass
+
+    def join(self, timeout: float = 5.0) -> bool:
+        """Wait for the threads; True if they all exited. A worker stuck past ``timeout`` (very long
+        inference) still finalizes its segment when it gets out, unless the process exits first."""
+        deadline = time.monotonic() + timeout
+        for t in self._threads:
+            if t is not threading.current_thread():
+                t.join(max(0.0, deadline - time.monotonic()))
+        alive = [t.name for t in self._threads if t.is_alive()]
+        if alive:
+            logger.warning("Camera %s: threads still running after %.1f s: %s", self.camera_id, timeout, alive)
+        return not alive
+
+    def stop(self, timeout: float = 5.0) -> bool:
+        self.request_stop()
+        return self.join(timeout)
+
+    def detach_metrics(self):
+        """Drop this camera's per-recorder gauges (they hold references to the recorder)."""
+        for gauge in (EVENT_QUEUE_DEPTH, MJPEG_VIEWERS, PIPELINE_FPS):
+            try:
+                gauge.remove(self.camera_id)
+            except KeyError:
+                pass

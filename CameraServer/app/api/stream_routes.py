@@ -71,8 +71,11 @@ async def video_feed(request: Request, camera_id: str, token: Optional[str] = No
     camera_manager = app.state.camera_manager
     token_id = viewer.token_id
 
-    # ensure recorder exists
-    recorder = camera_manager.get_or_create(viewer.camera_id)
+    # Viewers never create a recorder (no model loading for an offline camera). An IDLE recorder still
+    # serves: the viewer waits until the camera sends again; eviction closes the hub and ends the stream.
+    recorder = camera_manager.get(viewer.camera_id)
+    if recorder is None:
+        raise HTTPException(status_code=404, detail="Camera is offline")
     hub = recorder.hub
     if hub.is_full():
         raise HTTPException(status_code=503, detail="Too many viewers for this camera")

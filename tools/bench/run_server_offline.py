@@ -91,6 +91,7 @@ def main() -> None:
     CameraRepository.set_device_token_hash = staticmethod(lambda camera_id, token_hash: True)
     UserRoleRepository.is_admin = staticmethod(lambda user_id: False)
     CameraRepository.get_user_id = staticmethod(lambda camera_id: BENCH_USER_ID)
+    CameraRepository.set_online = staticmethod(lambda camera_id, online: True)  # P1-2 is_online sync
     CameraRepository.get_state_of_camera = staticmethod(
         lambda camera_id: {"person_detection_enabled": ai, "face_recognition_enabled": ai})
     NotificationAccountRepository.get_by_user_id = staticmethod(

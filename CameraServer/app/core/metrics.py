@@ -22,7 +22,7 @@ FRAMES_RECEIVED = Counter(
 )
 FRAMES_DROPPED = Counter(
     "camera_frames_dropped_total",
-    "Frames discarded before reaching the output (stage: decode, ingest_queue, worker_drain)",
+    "Frames discarded before reaching the output (stage: decode, ingest_queue, worker_drain, idle)",
     ["camera", "stage"],
 )
 FRAMES_PROCESSED = Counter(

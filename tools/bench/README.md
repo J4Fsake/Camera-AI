@@ -99,7 +99,7 @@ per `sim_cameras.py` process (S1–S3 are single-camera; for S4 run the pieces b
 |---|---|---|
 | `camera_frames_received_total` | counter | camera |
 | `camera_frames_processed_total` | counter | camera |
-| `camera_frames_dropped_total` | counter | camera, stage (`decode`, `ingest_queue`, `worker_drain`) |
+| `camera_frames_dropped_total` | counter | camera, stage (`decode` (worker, since P1-2), `ingest_queue`, `worker_drain`, `idle` = queued when the camera went IDLE) |
 | `camera_pipeline_fps` | gauge | camera |
 | `pipeline_stage_seconds` | histogram | stage (`decode`, `detect`, `track`, `face`, `draw`, `record`, `encode_mjpeg`) |
 | `mjpeg_viewers` | gauge | camera |

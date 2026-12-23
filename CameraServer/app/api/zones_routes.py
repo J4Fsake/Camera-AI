@@ -1,6 +1,5 @@
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, Request
-from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CameraGuard, camera_guard
 
@@ -12,16 +11,18 @@ class CameraIdRequest(BaseModel):
 
 
 @router.post("/update_zone")
-async def reload_zones(request: Request, data: CameraIdRequest, guard: CameraGuard = Depends(camera_guard)):
-    camera_id = await run_in_threadpool(guard.check, data.camera_id)
+def reload_zones(request: Request, data: CameraIdRequest, guard: CameraGuard = Depends(camera_guard)):
+    # Sync route (threadpool): the owner check and the zone reload both query Supabase.
+    camera_id = guard.check(data.camera_id)
 
     zone_service = request.app.state.restricted_zone_service
     camera_manager = request.app.state.camera_manager
 
     zone_service.load_zones(camera_id)
 
-    recorder = camera_manager.get_or_create(camera_id)
+    # Offline camera: the cache above is enough, a recorder reads it when the camera connects.
+    recorder = camera_manager.get(camera_id)
+    if recorder is not None:
+        recorder.update_zones()
 
-    recorder.update_zones()
-
-    return {"status": "ok"}
+    return {"status": "ok", "live": recorder is not None}

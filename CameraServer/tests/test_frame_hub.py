@@ -241,7 +241,7 @@ def test_video_stream_route_uses_hub(monkeypatch):
         hub.close()
 
     with TestClient(app) as client:
-        monkeypatch.setattr(app.state.camera_manager, "get_or_create", lambda cid: rec)
+        monkeypatch.setattr(app.state.camera_manager, "get", lambda cid: rec)
         assert client.get("/video_stream", params={"token": "nope", "camera_id": cam}).status_code == 401
 
         token, _ = tokens.issue_viewer_token("stream", cam, "user-1")

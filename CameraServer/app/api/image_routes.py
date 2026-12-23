@@ -300,6 +300,6 @@ def update_known_faces(request: Request, camera_id: str, person_name: str):
 
     face_recognition_service.reload_one_person_embedding(camera_id, person_name)
 
-    recorder = camera_manager.get_or_create(camera_id)
-
-    recorder.update_embeddings()
+    recorder = camera_manager.get(camera_id)  # offline camera: the cache is read on recorder creation
+    if recorder is not None:
+        recorder.update_embeddings()
