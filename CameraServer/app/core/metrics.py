@@ -120,6 +120,17 @@ DETECTION_LATENCY = Histogram(
     buckets=_STAGE_BUCKETS,
 )
 
+# Overlay relay /ws/detections/{camera_id} (P2-4)
+DETECTIONS_WS_CLIENTS = Gauge("detections_ws_clients", "Open overlay websockets", ["camera"])
+DETECTIONS_WS_SENT = Counter("detections_ws_messages_total", "Detections entries sent to overlay websockets",
+                             ["camera"])
+DETECTIONS_WS_SKIPPED = Counter(
+    "detections_ws_skipped_total",
+    "Detections entries not sent because a newer one was already available (slow viewer, latest-only)",
+    ["camera"],
+)
+MEDIA_STATUS_ERRORS = Counter("media_status_errors_total", "Failed MediaMTX /v3/paths/list polls of the API")
+
 
 # ---- Event consumer process (app.event_consumer, P2-3): notifier group on the events stream ----
 EVENT_CONSUMER_MESSAGES = Counter(

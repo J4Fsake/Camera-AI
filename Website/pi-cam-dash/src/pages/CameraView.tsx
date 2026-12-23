@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Video, Plus, Trash2 } from "lucide-react";
-import { PolygonOverlay } from "@/components/PolygonOverlay";
+import { LiveVideo, type LiveVideoHandle } from "@/components/LiveVideo";
 import { VideoPolygonEditor } from "@/components/VideoPolygonEditor";
 import {
   apiBaseUrl,
   apiPost,
-  closeStream,
   getCameraStatus,
+  getLiveSession,
   getStreamUrl,
 } from "@/lib/api";
 
@@ -55,14 +55,12 @@ const CameraView = () => {
   const [zones, setZones] = useState<RestrictedZone[]>([]);
   const [showEditor, setShowEditor] = useState(false);
   const [deleteZoneId, setDeleteZoneId] = useState<string | null>(null);
-  // Live view: short-lived token URL for <img src>; the token is kept to close the stream on leave.
-  const [streamUrl, setStreamUrl] = useState<string>("");
+  // Live view (P2-4): LiveVideo fetches its own short-lived session (WebRTC → LL-HLS → MJPEG) per connect.
   const [editorUrl, setEditorUrl] = useState<string>("");
-  const streamTokenRef = useRef<string | null>(null);
+  const liveRef = useRef<LiveVideoHandle>(null);
   const cameraRef = useRef<Camera | null>(null);
   // Online = the server receives frames from the camera (null until the first answer).
   const [online, setOnline] = useState<boolean | null>(null);
-  const onlineRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -90,9 +88,8 @@ const CameraView = () => {
     fetchCamera();
     fetchZones();
 
-    // Cleanup khi component unmount để đóng kết nối stream
+    // LiveVideo closes its own connections (RTCPeerConnection / hls.js / <img>) on unmount.
     return () => {
-      releaseStream();
       setCamera(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -107,13 +104,8 @@ const CameraView = () => {
       try {
         const status = await getCameraStatus(camera);
         if (cancelled) return;
-        const wasOnline = onlineRef.current;
-        onlineRef.current = status.online;
+        // LiveVideo reconnects at once when this goes false → true.
         setOnline(status.online);
-        // The camera came (back) online: the <img> may have failed while it was offline (404).
-        if (status.online && wasOnline === false) {
-          refreshStream();
-        }
       } catch (error) {
         if (!cancelled) console.error("Error fetching camera status:", error);
       }
@@ -127,30 +119,11 @@ const CameraView = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera?.id]);
 
-  const refreshStream = async () => {
+  const getSession = useCallback(() => {
     const cam = cameraRef.current;
-    if (!cam) return;
-    try {
-      releaseStream();
-      const session = await getStreamUrl(cam);
-      streamTokenRef.current = session.token;
-      setStreamUrl(session.url);
-    } catch (error) {
-      console.error("Error refreshing stream:", error);
-    }
-  };
-
-  // Stop this tab's viewer on the server (other tabs have their own tokens).
-  const releaseStream = () => {
-    const token = streamTokenRef.current;
-    const cam = cameraRef.current;
-    streamTokenRef.current = null;
-    if (token && cam) {
-      closeStream(token).catch((error) =>
-        console.error("Error closing stream:", error)
-      );
-    }
-  };
+    if (!cam) return Promise.reject(new Error("Camera chưa tải xong"));
+    return getLiveSession(cam);
+  }, []);
 
   const fetchCamera = async () => {
     try {
@@ -163,13 +136,10 @@ const CameraView = () => {
       if (error) throw error;
 
       cameraRef.current = data;
-      setCamera(data);
 
-      // Lấy token xem live ngắn hạn (gắn với camera này) từ server bằng JWT của user
+      // Kiểm tra server cấp được token xem live (JWT của user, quyền sở hữu camera) trước khi hiển thị
       try {
-        const session = await getStreamUrl(data);
-        streamTokenRef.current = session.token;
-        setStreamUrl(session.url);
+        await getLiveSession(data);
       } catch (err) {
         console.error("Error authenticating with camera:", err);
         toast({
@@ -181,6 +151,7 @@ const CameraView = () => {
         navigate("/dashboard");
         return;
       }
+      setCamera(data);
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -256,12 +227,22 @@ const CameraView = () => {
     }
   };
 
-  // The editor shows its own <img>: it needs its own fresh token (the page's one may have expired).
+  // The editor draws on a still of the live picture; MJPEG servers that do not allow the capture get a
+  // fresh MJPEG URL instead (its own token: the page's one may have expired).
   const openEditor = async () => {
     if (!camera) return;
+    const still = liveRef.current?.captureFrame();
+    if (still) {
+      setEditorUrl(still);
+      setShowEditor(true);
+      return;
+    }
     try {
-      const session = await getStreamUrl(camera);
-      setEditorUrl(session.url);
+      const session = await getLiveSession(camera);
+      if (!session.sources.mjpeg_url) {
+        throw new Error("Chưa có hình từ camera, hãy đợi video hiển thị rồi thử lại");
+      }
+      setEditorUrl((await getStreamUrl(camera)).url);
       setShowEditor(true);
     } catch (error) {
       toast({
@@ -274,7 +255,6 @@ const CameraView = () => {
   };
 
   const handleBack = () => {
-    releaseStream();
     navigate("/dashboard");
   };
 
@@ -344,11 +324,7 @@ const CameraView = () => {
 
         <Card className="overflow-hidden bg-black">
           <div className="aspect-video relative">
-            <PolygonOverlay
-              zones={zones}
-              imageUrl={streamUrl}
-              onDeleteZone={handleDeleteZone}
-            />
+            <LiveVideo ref={liveRef} getSession={getSession} zones={zones} online={online} />
             {online === false && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/70 pointer-events-none">
                 <p className="text-sm text-white/80">
@@ -411,7 +387,7 @@ const CameraView = () => {
           <Card className="p-4">
             <h3 className="font-semibold mb-2">Hướng dẫn</h3>
             <ul className="space-y-2 text-sm text-muted-foreground">
-              <li>• Stream hỗ trợ định dạng MJPEG, HLS hoặc RTSP qua HTTP</li>
+              <li>• Live: WebRTC, tự chuyển sang LL-HLS rồi MJPEG nếu không kết nối được</li>
               <li>• Đảm bảo Raspberry Pi đang chạy streaming server</li>
               <li>• URL mẫu (địa chỉ CameraServer): http://IP:8000</li>
               <li>• Kiểm tra firewall và port forwarding nếu cần</li>

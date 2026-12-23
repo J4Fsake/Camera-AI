@@ -118,6 +118,32 @@ Cùng nguồn và cùng nội dung: `tools/bench/sim_cameras.py`, video `ronaldo
 - CPU: worker dùng gần hết các nhân (ORT của YOLO + 2 luồng face), như pipeline trong API trước đây; API ở media_server chỉ còn ~0.5 % CPU, 133 MB.
 - Control plane: zone mới tới worker trong ~0.1 s (pub/sub + `set_zones`, phần lớn là chính request HTTP), hiện trên output ≤ 0.23 s khi có người trong khung hình; tiêu chí < 1 s đạt.
 
+### P2-4 — Live view: glass-to-glass MJPEG vs WebRTC, CPU theo số viewer (2026-12-23)
+
+- **Cách đo** (tự động, không chụp màn hình tay): `tools/bench/live_latency.mjs` (playwright-core + Edge 159 đã cài, headless) mở N trang `Website/pi-cam-dash/bench/live.html` (dev server Vite) — trang này render đúng component `LiveVideo` của website, mỗi viewer một browser context riêng (như N người dùng). Với mỗi frame được hiển thị (`requestVideoFrameCallback`, lấy `expectedDisplayTime`; MJPEG `<img>` thì lấy mẫu theo `requestAnimationFrame`) trang đọc 32 ô đen/trắng mà `sim_cameras.py` đốt vào góc dưới (ms lúc gửi, ngay trước khi encode) và lấy **thời điểm hiển thị − stamp** (simulator và Edge cùng máy nên chung đồng hồ). Gồm: encode H.264 (hoặc JPEG), RTSP/WS tới server, MediaMTX → WebRTC/HLS (hoặc pipeline legacy + MJPEG), jitter buffer, decode, hiển thị; không gồm cảm biến camera và scan-out màn hình. Mỗi lượt warmup 10–12 s + đo 30 s. CPU = `docker stats` (100 % = 1 nhân), trung bình ~15 mẫu.
+- **Hệ thống**: compose tạm (scratch, `.env` thật không dùng) `mediamtx` 1.23.0 + `redis` 8.10.2 + `api` + `worker` (image hiện tại, server/worker chạy bằng `run_server_offline.py` / `run_worker_offline.py`, stub Supabase), worker mặc định OpenVINO (`best_dynamic.onnx`, P3-1), `WORKER_FRAME_SKIP=1`, detection bật, gallery rỗng. 1 camera `sim_cameras.py --mode rtsp` 640x360@15 fps H.264 800k. Legacy: cùng image, `api` ở `PIPELINE_MODE=legacy_ws` + `sim_cameras.py --mode ws` (JPEG q80), viewer là `<img>` MJPEG. Máy laptop ở mục "Môi trường đo"; Edge chạy cùng máy nên N trình duyệt tranh CPU với worker.
+
+| Live view | Viewer | Glass-to-glass p50 / p95 | FPS / viewer | Overlay msg/s / viewer | CPU api | CPU mediamtx | CPU worker |
+|---|---|---|---|---|---|---|---|
+| MJPEG legacy, AI bật (box vẽ sẵn trong API) | 1 | 100 / 142 ms | 13.9 | – | 185 % | – | – |
+| MJPEG legacy, AI bật | 10 | 95 / 144 ms | 13.9 | – | 186 % | – | – |
+| MJPEG legacy, AI tắt (chỉ truyền hình) | 1 | 113 / 140 ms | 15.5 | – | 16 % | – | – |
+| MJPEG legacy, AI tắt | 10 | 114 / 145 ms | 15.5 | – | 19 % | – | – |
+| **WebRTC (WHEP) + overlay canvas** | 0 | – | – | – | 0.2 % | 0.9 % | 290–470 % |
+| **WebRTC (WHEP) + overlay canvas** | 1 | **52 / 66 ms** | 15.3 | 15.3 | 1.8 % | 2.9 % | 351 % |
+| **WebRTC (WHEP) + overlay canvas** | 10 | **125 / 165 ms** | 15.2–15.4 | 12.9–13.0 | 14.4 % | 25.9 % | 474 % |
+| WebRTC, overlay tắt | 10 | 108 / 130 ms | (*) | – | 0.8 % | 23.1 % | 462 % |
+| LL-HLS (fallback, `only=hls`) | 1 | 887 / 898 ms (lượt 90 s: 857 / 2119) | 14.8–15.0 | 14.8 | – | – | – |
+
+(*) lượt này chạy cả 10 trang trong một browser context (trước khi sửa tool), fps mỗi trang 4.7–15 do trình duyệt thiếu CPU; chỉ lấy số CPU server.
+
+- **1 viewer: glass-to-glass 100–113 → 52 ms (p50), p95 140–142 → 66 ms.** MJPEG legacy phải qua decode JPEG + pipeline + encode JPEG trong API (với AI bật còn chờ YOLO cho frame có box), WebRTC đi thẳng MediaMTX → trình duyệt; box đến riêng qua overlay (từ frame tới tay trình duyệt p50/p95 65/102 ms, tức chậm hơn hình ~13 ms ở p50 nên "bù trễ" mặc định 0 là đúng cho WebRTC; với LL-HLS hình trễ ~0.9 s nên box chạy trước hình, cần chỉnh bù trễ ~800 ms).
+- **10 viewer**: phía server WebRTC tốn mediamtx 26 % + api 14 % (overlay relay: 0.8 % khi tắt overlay → ~1.4 % một nhân mỗi viewer, PERF-11) và không đụng tới worker; MJPEG legacy tốn ít hơn ở phía API vì FrameHub encode 1 lần cho mọi viewer (P1-1), nhưng cần API làm cả AI (185 %). Độ trễ WebRTC 10 viewer 125 ms p50 vì 10 bộ decode H.264 trong cùng một Edge chạy chung laptop với worker (~4.7 nhân); MJPEG decode nhẹ hơn với trình duyệt. Trên máy viewer riêng thì mỗi viewer giống dòng 1 viewer.
+- **CPU worker** (~3.5–4.7 nhân) độc lập với số viewer; nó chạy detection trên mọi frame (≈15 detection/s với OpenVINO) nên không so trực tiếp được với API legacy (frame_skip 2, ONNX Runtime).
+- **Tắt worker giữa lượt** (`docker compose stop worker` ở giây 12 của cửa sổ 30 s): video vẫn 15 fps suốt lượt, overlay dừng (5.7 msg/s trung bình = chỉ phần trước khi tắt), badge chuyển "AI: không có dữ liệu"; `GET /cameras/{id}/status` vẫn `online: true` (từ MediaMTX) với `ai.active: false`. Bật lại worker thì overlay trở lại.
+- **Mất kết nối**: `docker compose restart mediamtx` giữa lượt 75 s → WebRTC báo "connection lost", player lấy token mới và kết nối lại WebRTC sau ~12 s (gồm camera publish lại); 12.6 fps trung bình cả lượt. Lượt LL-HLS 90 s (> TTL 60 s của stream token) chạy liên tục, hook không từ chối request nào (token được làm mới mỗi 20 s cho các request playlist/part).
+- MJPEG với nhiều tab trong **cùng một trình duyệt** chỉ được 6 kết nối HTTP/1.1 mỗi host: lượt đầu (10 trang một context) chỉ 6 trang chạy (1.5 fps), 4 trang treo. WebRTC không bị giới hạn này.
+
 ## Face recognition (P3-2)
 
 Công cụ: `python tools/bench/face_eval.py` (seed 0, tái lập được; embedding được cache nên chạy lại chỉ mất ~2 phút, lần đầu 30-40 phút trên CPU vì chạy RetinaFace + ArcFace thật trên 2 × 9164 ảnh). Biểu đồ: `docs/img/face_roc.png`, `docs/img/face_score_hist.png`, `docs/img/face_quality.png` (chỉ đường cong và histogram, không có ảnh mặt).

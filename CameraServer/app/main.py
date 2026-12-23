@@ -13,7 +13,7 @@ from app.core.logging import request_id_var, setup_logging
 
 setup_logging(settings.log_level, settings.log_format)
 
-from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes, camera_routes, notification_routes, mediamtx_routes, recording_routes  # noqa: E402
+from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes, camera_routes, notification_routes, mediamtx_routes, recording_routes, detections_routes  # noqa: E402
 from app.api.stream_routes import ViewerRegistry  # noqa: E402
 from app.core.auth import CameraAccessService  # noqa: E402
 from app.core.health import readiness  # noqa: E402
@@ -25,6 +25,8 @@ from app.services.face_worker import get_face_worker  # noqa: E402
 from app.services.notification_accounts import account_cache  # noqa: E402
 from app.ai.inference_engine import get_inference_engine  # noqa: E402
 from app.messaging.redis_bus import build_control_publisher  # noqa: E402
+from app.services.detections_relay import build_detections_relay  # noqa: E402
+from app.services.media_status import build_media_status  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,12 @@ async def lifespan(app: FastAPI):
     app.state.face_recognition_service = face_recognition_service
     app.state.notification_accounts = account_cache
     app.state.control_bus = control_bus
+    # Overlay relay /ws/detections/{id} (P2-4): None without REDIS_URL (the live video works without it).
+    app.state.detections_relay = build_detections_relay(settings)
+    # media_server: camera status + cameras.is_online from MediaMTX (P2-4, BUG-22); legacy: CameraManager.
+    app.state.media_status = build_media_status(settings) if settings.pipeline_mode == "media_server" else None
+    if app.state.media_status is not None:
+        app.state.media_status.start()
     inference_engine.start()  # scheduler thread (re-opens the engine after a previous shutdown)
     camera_manager.start()   # recorder watchdog: idle timeout, eviction, cameras.is_online
     if settings.pipeline_mode == "media_server":
@@ -66,6 +74,10 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("Camera server started (pipeline: legacy_ws, recordings: %s)", settings.recordings_path)
     yield
+    if app.state.media_status is not None:
+        await asyncio.to_thread(app.state.media_status.stop)
+    if app.state.detections_relay is not None:
+        await app.state.detections_relay.aclose()
     # Finalize every open mp4 segment (meta.json "end") and stop the recorder threads.
     await asyncio.to_thread(camera_manager.stop_all)
     face_worker.stop()  # after the recorders stopped: nothing submits any more
@@ -135,5 +147,6 @@ app.include_router(notification_routes.router)
 app.include_router(metrics_routes.router)
 app.include_router(mediamtx_routes.router)
 app.include_router(recording_routes.router)
+app.include_router(detections_routes.router)
 
 # uvicorn app.main:app --host 0.0.0.0 --port 8000   (or add --app-dir CameraServer from the repo root)

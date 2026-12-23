@@ -54,8 +54,15 @@ hlsVariant: lowLatency
 
 webrtc: yes
 webrtcAddress: :8889
-# ICE over a fixed UDP port (published by compose). P2-4 sets webrtcAdditionalHosts for remote viewers.
+# ICE over one fixed UDP port, plus TCP on the same port number for networks that drop UDP (both
+# published by compose). Inside Docker the container's own IPs are useless to a browser: the hosts it
+# can reach (127.0.0.1 for a browser on the Docker host, the server's LAN IP / DNS name for others) are
+# added as candidates through MTX_WEBRTCADDITIONALHOSTS (compose: MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS).
+# No STUN/TURN: fine on a LAN; viewers behind symmetric NAT would need a TURN server (webrtcICEServers2),
+# not set up yet (P2-4 note). Browsers that cannot do WebRTC fall back to LL-HLS (8888).
 webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcAdditionalHosts: [127.0.0.1]
 
 ###############################################
 # Path defaults: recording.
