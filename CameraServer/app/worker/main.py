@@ -119,7 +119,9 @@ def main() -> int:
         flags_reader=CameraRepository.get_state_of_camera,
         zone_loader=load_zones,
         gallery_loader=face_recognition_service.load_embeddings,
-        online_writer=CameraRepository.set_online if settings.pipeline_mode == "media_server" else None,
+        # cameras.is_online is written by the API from MediaMTX's path state (P2-4, BUG-22): it must stay
+        # correct while the worker is down, and one writer avoids two processes racing on the column.
+        online_writer=None,
     )
     subscriber = ControlSubscriber(redis_client, service.handle_control, on_subscribed=service.resync)
     interval = settings.worker_discovery_interval_seconds

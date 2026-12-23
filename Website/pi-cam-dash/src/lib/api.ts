@@ -1,4 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
+import { liveSessionFromResponse, type LiveSession, type StreamTokenResponse } from "@/lib/liveSession";
+
+export type { LiveSession, LiveSources } from "@/lib/liveSession";
 
 /**
  * Client for the CameraServer API, and the only place that builds server URLs.
@@ -96,6 +99,16 @@ export async function getStreamUrl(camera: ServerCamera): Promise<StreamSession>
     `/cameras/${encodeURIComponent(camera.id)}/stream-token`
   );
   return { url: apiUrl(data.stream_url), token: data.token };
+}
+
+/**
+ * Fresh live-view session (P2-4): one short-lived stream token (~60 s to *open* a connection; open ones
+ * keep running) and the sources to try in order (WHEP → LL-HLS → MJPEG). Fetch a new one per reconnect.
+ */
+export async function getLiveSession(camera: ServerCamera): Promise<LiveSession> {
+  const requestedAt = Date.now();
+  const data = await apiPost<StreamTokenResponse>(`/cameras/${encodeURIComponent(camera.id)}/stream-token`);
+  return liveSessionFromResponse(apiBaseUrl(), data, requestedAt);
 }
 
 export async function closeStream(token: string): Promise<void> {
@@ -204,6 +217,10 @@ export interface CameraStatus {
   last_frame_age_seconds: number | null;
   fps: number;
   viewers: number;
+  /** media_server mode (P2-4): state comes from MediaMTX's path, `ai` from the newest detections entry. */
+  source?: "mediamtx";
+  bitrate_kbps?: number | null;
+  ai?: { active: boolean; fps: number; last_detection_age_seconds: number | null } | null;
 }
 
 /** Live state of the camera as seen by the server (the camera websocket), not by this browser. */

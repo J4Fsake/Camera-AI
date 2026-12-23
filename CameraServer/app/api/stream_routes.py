@@ -8,6 +8,7 @@ from typing import Optional
 from pydantic import BaseModel
 
 from app.core.auth import AuthUser, current_user
+from app.core.config import settings
 from app.core.metrics import MJPEG_BYTES_SENT, MJPEG_FRAMES_SENT
 from app.core.tokens import TokenError, WrongCameraError, verify_viewer_token
 from app.services.frame_hub import MEDIA_TYPE
@@ -66,6 +67,11 @@ async def video_feed(request: Request, camera_id: str, token: Optional[str] = No
         raise HTTPException(status_code=403, detail="Token is not valid for this camera")
     except TokenError:
         raise HTTPException(status_code=401, detail="Invalid or expired stream token")
+
+    if settings.pipeline_mode == "media_server":
+        # No recorder (and no drawn frames) in the API: the live view is WebRTC/LL-HLS on MediaMTX (P2-4).
+        raise HTTPException(status_code=409, detail="MJPEG is not available in media_server mode; "
+                                                    "use the WebRTC/HLS sources of POST /cameras/{id}/stream-token")
 
     registry: ViewerRegistry = app.state.viewer_registry
     camera_manager = app.state.camera_manager

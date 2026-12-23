@@ -1,0 +1,9 @@
+{
+  "name": "camera-ai-bench",
+  "private": true,
+  "type": "module",
+  "description": "Browser-side benchmarks (P2-4 live_latency.mjs). npm ci here; uses the installed Edge/Chrome, no browser download.",
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

@@ -386,6 +386,29 @@ class Settings(BaseSettings):
         default=9101, ge=0, le=65535, validation_alias=AliasChoices("EVENT_CONSUMER_METRICS_PORT"),
     )
 
+    # ---- Live view (P2-4) ----
+    # Base URLs browsers use to reach MediaMTX's WebRTC (WHEP) and LL-HLS servers, e.g.
+    # "https://cam.example.com:8889" behind a proxy. Empty = same host as the API request, ports 8889 / 8888.
+    mediamtx_webrtc_public_url: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("MEDIAMTX_WEBRTC_PUBLIC_URL"),
+    )
+    mediamtx_hls_public_url: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("MEDIAMTX_HLS_PUBLIC_URL"),
+    )
+    # media_server mode: how often the API asks MediaMTX which cameras publish (GET /cameras/{id}/status,
+    # cameras.is_online).
+    media_status_poll_seconds: float = Field(
+        default=2.0, gt=0, le=300, validation_alias=AliasChoices("MEDIA_STATUS_POLL_SECONDS"),
+    )
+    # Overlay relay /ws/detections/{id}: XREAD BLOCK timeout (a ping is sent after each empty wait) and
+    # the cap on Redis connections it holds (one per open websocket while it waits).
+    detections_ws_block_ms: int = Field(
+        default=5000, ge=100, le=60000, validation_alias=AliasChoices("DETECTIONS_WS_BLOCK_MS"),
+    )
+    detections_ws_max_connections: int = Field(
+        default=256, ge=1, le=10000, validation_alias=AliasChoices("DETECTIONS_WS_MAX_CONNECTIONS"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,

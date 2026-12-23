@@ -7,7 +7,8 @@
 #                                                # consumer stores events and sends the notifications
 # Set PIPELINE_MODE=media_server + MEDIAMTX_INTERNAL_PASSWORD in CameraServer/.env for that pipeline.
 # Compose-level variables (shell or a repo-root .env, git-ignored): MEDIAMTX_HOOK_SECRET (shared by
-# api and mediamtx), MEDIAMTX_RECORD_DELETE_AFTER (default 7d), GRAFANA_ADMIN_*.
+# api and mediamtx), MEDIAMTX_RECORD_DELETE_AFTER (default 7d), MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS
+# (default 127.0.0.1; add the LAN IP for WebRTC viewers on other machines), GRAFANA_ADMIN_*.
 services:
   api:
     build: ./CameraServer
@@ -29,10 +30,12 @@ services:
       LOG_FORMAT: json
       # Must equal the secret in mediamtx's MTX_AUTHHTTPADDRESS (empty = hook answers private IPs only).
       MEDIAMTX_HOOK_SECRET: ${MEDIAMTX_HOOK_SECRET:-}
-      # Control messages (zones / embeddings / feature flags) to the AI worker.
+      # Control messages (zones / embeddings / feature flags) to the AI worker; overlay relay (P2-4).
       REDIS_URL: redis://redis:6379/0
       # P2-5: the API lists recordings through MediaMTX's playback server on the compose network.
       MEDIAMTX_PLAYBACK_URL: http://mediamtx:9996
+      # media_server mode: camera status + cameras.is_online from MediaMTX's path list (P2-4).
+      MEDIAMTX_API_URL: http://mediamtx:9997
     volumes:
       - ./CameraServer/storage:/app/storage
     depends_on:
@@ -54,6 +57,7 @@ services:
       - "8888:8888"         # LL-HLS
       - "8889:8889"         # WebRTC: WHIP publish / WHEP read
       - "8189:8189/udp"     # WebRTC ICE
+      - "8189:8189/tcp"     # WebRTC ICE over TCP (networks without UDP)
       - "9996:9996"         # playback server (/list, /get), playback token required
       # 9997 (control API) and 9998 (metrics) stay on the compose network.
     environment:
@@ -61,6 +65,9 @@ services:
       # travels as the Basic-auth password of this URL.
       MTX_AUTHHTTPADDRESS: http://mediamtx:${MEDIAMTX_HOOK_SECRET:-}@api:8000/internal/mediamtx/auth
       MTX_PATHDEFAULTS_RECORDDELETEAFTER: ${MEDIAMTX_RECORD_DELETE_AFTER:-7d}
+      # WebRTC ICE candidates browsers can reach (comma-separated): 127.0.0.1 for a browser on this host,
+      # add the server's LAN IP or DNS name for other viewers (P2-4).
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:-127.0.0.1}
     volumes:
       - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
       # fMP4 segments: cam/<camera_id>/<YYYY-MM-DD>/<HH-MM-SS-ffffff>_<utc offset>.mp4
