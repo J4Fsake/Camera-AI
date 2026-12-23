@@ -94,7 +94,7 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P5-1 | sonnet/high | task/P5-1 | #23 | MERGED | wave 9. Mocked Claude only (no key, no cost); ADR 0006. USER STEPS: migration, ANTHROPIC_API_KEY, AI_DESCRIBE_ENABLED, per-camera opt-in. New SEC-11, BUG-27 |
 | P2-4 | opus/high | task/P2-4 | #22 | MERGED | wave 8. Glass-to-glass MJPEG 100→WebRTC 52 ms p50; BUG-22 fixed. USER STEPS: MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS, ports 8189/8889/8888. New PERF-11, OPS-12 |
 | P4-3 | sonnet/high | task/P4-3 | #24 | MERGED | wave 9. S3 842→118% CPU (legacy), S4 3.4→13.4 fps; bottleneck = one OpenVINO detector ~21 det/s. New PERF-12, PERF-13, OPS-13 |
-| P4-4 | sonnet/high | task/P4-4 | — | RUNNING | wave 10 (last task) |
+| P4-4 | sonnet/high | task/P4-4 | #25 | MERGED | wave 10 (last task). README, ARCHITECTURE, ADR 0007–0012, INTERVIEW. New OPS-14, OPS-15, OPS-16 |
 | P2-5 | sonnet/high | task/P2-5 | #20 | MERGED | wave 7. VITE_API_BASE_URL (ADR 0004). USER STEPS: camera_columns migration, VITE_API_BASE_URL. New BUG-24, BUG-25 |
 | P3-1 | sonnet/high | task/P3-1 | #19 | MERGED | wave 6. Default OpenVINO FP32 + best_dynamic.onnx (43 vs 72 ms/frame); PERF-10 fixed; ADR renumbered 0003 by orchestrator. New OPS-10 |
 | P3-2 | sonnet/high | task/P3-2 | #17 | MERGED | wave 5. FACE_THRESHOLD 0.5→0.37, strategy mean, min face 32px. New BUG-20, BUG-21 |
@@ -105,8 +105,9 @@ All MERGED rows: worktree + branches already cleaned up.
 
 ## Cleanup (after each merge, and at the very end)
 
-Pending: directories `.claude/worktrees/agent-aa41790cedd36feff` (P2-5), `agent-a7c38337014d590ca` (P2-4) and
-`agent-a57b86713b244fac6` (P4-3) were locked by a process; git already unregistered them — delete the folders at final cleanup.
+ALL TASKS MERGED (2026-12-23). No worktrees or task/* branches remain. Two empty folders
+(`.claude/worktrees/agent-aa41790cedd36feff`, `agent-a57b86713b244fac6`) are held open by a running
+process (git-ignored, harmless); delete them after restarting VS Code.
 P4-4 note: ADRs 0001–0006 already exist with different topics than the P4-4 brief lists; keep them and add
 only the missing topics with the next numbers.
 
