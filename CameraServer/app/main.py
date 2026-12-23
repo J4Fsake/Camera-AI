@@ -10,7 +10,7 @@ from app.core.logging import setup_logging
 
 setup_logging(settings.log_level)
 
-from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes  # noqa: E402
+from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes  # noqa: E402
 from app.services.camera_service import CameraManager  # noqa: E402
 from app.services.restricted_zone_service import RestrictedZoneService  # noqa: E402
 from app.services.face_embedding_service import FaceEmbeddingService  # noqa: E402
@@ -56,5 +56,6 @@ app.include_router(ws_routes.router)
 app.include_router(zones_routes.router)
 app.include_router(image_routes.router)
 app.include_router(ai_feature_routes.router)
+app.include_router(metrics_routes.router)
 
 # uvicorn app.main:app --host 0.0.0.0 --port 8000   (or add --app-dir CameraServer from the repo root)

@@ -1,20 +1,35 @@
 # Benchmarks
 
-Số liệu đo bằng `tools/bench` (tạo ở P0-6). Mọi số liệu phải ghi kèm máy đo (CPU/GPU/RAM), commit, kịch bản (số camera, số viewer, độ phân giải, bật hay tắt AI) và thời lượng đo.
+Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịch bản tham chiếu thêm (không viewer) để tách riêng chi phí MJPEG. Mọi số liệu phải ghi kèm máy đo (CPU/GPU/RAM), commit, kịch bản (số camera, số viewer, độ phân giải, bật hay tắt AI) và thời lượng đo.
 
 ## Môi trường đo
 
 | Mục | Giá trị |
 |---|---|
-| Máy | _(điền ở P0-6)_ |
-| OS / Python | |
-| Video nguồn | |
+| Máy | Laptop AMD Ryzen 5 5500U (6 nhân / 12 luồng), RAM 16 GB (15.4 GiB khả dụng), không GPU rời, chạy bằng CPU |
+| OS / Python | Windows 10 Home 10.0.19045 · Python 3.11.17 · torch 2.10.0 (CPU) · opencv-python 4.13.0.92 · ultralytics 8.3.200 |
+| ONNX Runtime | 1.23.2, provider thực dùng: `CPUExecutionProvider` (YOLO `best.onnx`; RetinaFace/ArcFace của uniface cũng CPU) |
+| Video nguồn | `Clients/storage/ronaldo_video_1.mp4` (1280x720, 25 fps, bắt đầu tại 50 s, đoạn lặp 20 s), resize 640x360, JPEG q80, gửi 15 fps/camera |
+| Công cụ | `tools/bench/run_bench.py --duration 60 --warmup 10` (server offline: Supabase và gửi thông báo bị stub, 1 vùng cấm giữa khung hình, face DB rỗng nên mọi người đều "Unknown") |
+| Cách đọc cột | **CPU %** = tổng trên mọi nhân của cây tiến trình server (100 = 1 nhân đầy, máy tối đa 1200), trung bình trong cửa sổ đo. **RAM** = RSS đỉnh. **Inference** = stage `detect` (YOLO ONNX, mỗi 5 frame). **Độ trễ** = từ lúc camera giả lập gắn timestamp đến lúc viewer nhận frame (p50 / p95). Simulator chạy cùng máy nên tranh CPU với server (vài % của 1 nhân mỗi camera). |
 
 ## Kết quả
 
 | Ngày | Commit / Task | Kịch bản | Pipeline FPS / cam | Inference p50 / p95 (ms) | CPU % | RAM (MB) | Băng thông vào / cam | Độ trễ end-to-end | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|
-| | baseline | | | | | | | | |
+| 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S0 (tham chiếu: 1 cam, 0 viewer, AI tắt) | 14.1 | - | 4 | 546 | 3.18 Mbit/s | - | record p50 1.9 ms; 41/847 frame bị bỏ ở `worker_drain` (5%) |
+| 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S1 | 14.2 | - | 102 | 546 | 3.18 Mbit/s | 41 / 71 ms | 1 viewer; encode_mjpeg p50/p95 0.5/1.0 ms; viewer nhận **1303 fps thô nhưng chỉ 14.1 fps frame khác nhau** (server gửi lại cùng một frame liên tục); 38/847 frame bỏ ở `worker_drain` |
+| 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S2 | 14.2 | - | 101 | 547 | 3.18 Mbit/s | 54 / 84 ms | 5 viewer; mỗi viewer 256 fps thô (tổng 1279 frame/s, bằng S1) / 14.1 fps duy nhất; 33/846 frame bỏ ở `worker_drain` |
+| 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S3 | 11.6 | 72.2 / 122.3 | 842 | 998 | 3.18 Mbit/s | 94 / 369 ms | 60 s; face p50/p95 118/149 ms; track p50/p95 0.8/107 ms; viewer 666 fps thô / 11.3 duy nhất; 178/839 frame rơi (21%); 3 thông báo |
+| 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S4 | 3.4 | 306.0 / 608.9 | 894 | 1998 | 3.22 Mbit/s | 436 / 2381 ms | 60 s, 4 cam, 8 viewer; face p50/p95 252/493 ms; track p95 1097 ms; viewer 57 fps thô / 2.2 duy nhất; **2153/2936 frame rơi (73%)**; 7 thông báo |
+
+### Nhận xét baseline (chưa tối ưu gì)
+
+- **PERF-1 xác nhận bằng số.** Không viewer: server dùng 4% CPU. Thêm 1 viewer: 102% (một nhân đầy), và thêm 5 viewer vẫn 101%, vì toàn bộ viewer dùng chung một event loop đã bão hòa: tổng ~1300 frame/s được encode lại từ cùng một `last_drawn_frame`, trong khi camera chỉ tạo 15 frame/s. Băng thông MJPEG mỗi viewer ~95-495 Mbit/s (S2/S1) so với 3.2 Mbit/s đi vào. Event loop dùng chung với WS ingest, nên độ trễ p50 tăng 41 → 54 ms khi có 5 viewer.
+- **Pipeline AI không theo kịp.** S3: 11.6 fps/15 (rơi 21% frame ở `ingest_queue`), YOLO p50 72 ms, face recognition p50 118 ms chạy đồng bộ trong vòng lặp. S4 (4 camera): 3.4 fps/camera, rơi 73% frame, độ trễ p95 2.4 s, RAM 2 GB (4 bộ model riêng, PERF-5).
+- CPU của S3/S4 ~8-9 nhân do onnxruntime/torch dùng hết luồng, nên 4 camera tranh nhau CPU chứ không scale tuyến tính.
+- "Pipeline FPS" ở S0-S2 (14.1-14.2) thấp hơn 15 vì nhánh AI tắt còn `time.sleep(1/15)` sau mỗi frame rồi vứt các frame đang chờ (stage `worker_drain`, ~5% frame, PERF-8).
+- Cửa sổ đo thực tế là 57 s của lượt chạy 60 s (3 s đầu để viewer kết nối); mọi số trong bảng là delta `/metrics` trong 57 s đó.
 
 ## Kịch bản chuẩn
 

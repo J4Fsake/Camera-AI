@@ -5,6 +5,7 @@ from queue import Queue
 
 from app.utils.notification import Notification
 from app.core.config import GMAIL, APP_PASSWORD, TELEGRAM_BOT_TOKEN
+from app.core.metrics import NOTIFICATIONS
 
 
 class NotificationService:
@@ -42,7 +43,7 @@ class NotificationService:
         try:
             self._queue.put_nowait((message, image_path))
         except:
-            pass
+            NOTIFICATIONS.labels("queue", "dropped").inc()
 
     # --------------------------------------------------
     def _worker_loop(self):
@@ -60,8 +61,9 @@ class NotificationService:
                         message,
                         image_path
                     )
+                    NOTIFICATIONS.labels("gmail", "ok").inc()
                 except:
-                    pass
+                    NOTIFICATIONS.labels("gmail", "error").inc()
 
             if self.telegram_list:
                 try:
@@ -70,8 +72,9 @@ class NotificationService:
                         image_path,
                         message
                     )
+                    NOTIFICATIONS.labels("telegram", "ok").inc()
                 except:
-                    pass
+                    NOTIFICATIONS.labels("telegram", "error").inc()
 
     # --------------------------------------------------
     def _group_type_of_account(self, list_accounts):

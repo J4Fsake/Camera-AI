@@ -4,6 +4,8 @@ import logging
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.core.metrics import FRAMES_DROPPED, FRAMES_RECEIVED, stage_timer
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Websocket"])
@@ -25,12 +27,17 @@ async def ws_camera_endpoint(websocket: WebSocket, camera_id: str):
             if msg.get("type") == "websocket.receive":
                 if "bytes" in msg and msg["bytes"] is not None:
                     frame_bytes = msg["bytes"]
+                    FRAMES_RECEIVED.labels(camera_id).inc()
                     try:
-                        arr = np.frombuffer(frame_bytes, dtype=np.uint8)
-                        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                        with stage_timer("decode"):
+                            arr = np.frombuffer(frame_bytes, dtype=np.uint8)
+                            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                         if frame is not None:
                             recorder.push_frame(frame)
+                        else:
+                            FRAMES_DROPPED.labels(camera_id, "decode").inc()
                     except Exception as e:
+                        FRAMES_DROPPED.labels(camera_id, "decode").inc()
                         logger.warning("Camera %s: frame decode error: %s", camera_id, e)
                 elif "text" in msg and msg["text"] is not None:
                     try:
