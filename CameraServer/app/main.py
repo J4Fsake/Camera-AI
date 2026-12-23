@@ -1,17 +1,21 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.core.logging import setup_logging
+from app.core.logging import request_id_var, setup_logging
 
-setup_logging(settings.log_level)
+setup_logging(settings.log_level, settings.log_format)
 
 from app.api import auth_routes, stream_routes, video_routes, ws_routes, zones_routes, image_routes, ai_feature_routes, metrics_routes  # noqa: E402
 from app.api.stream_routes import ViewerRegistry  # noqa: E402
 from app.core.auth import CameraAccessService  # noqa: E402
+from app.core.health import readiness  # noqa: E402
 from app.services.camera_service import CameraManager  # noqa: E402
 from app.services.restricted_zone_service import RestrictedZoneService  # noqa: E402
 from app.services.face_embedding_service import FaceEmbeddingService  # noqa: E402
@@ -52,14 +56,39 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def request_id_middleware(request: Request, call_next):
+    """Tag every log line of this request with an id and echo it back as ``X-Request-ID``."""
+    supplied = request.headers.get("x-request-id", "")
+    # Accept a caller's id only if it is short and printable (it ends up in logs and headers).
+    rid = supplied if 0 < len(supplied) <= 64 and supplied.isprintable() and " " not in supplied else uuid.uuid4().hex
+    token = request_id_var.set(rid)
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_var.reset(token)
+    response.headers["X-Request-ID"] = rid
+    return response
 
 
 @app.get("/healthz", tags=["Health"])
 def healthz():
     """Liveness probe. The only public route besides the docs."""
     return {"status": "ok"}
+
+
+@app.get("/readyz", tags=["Health"])
+async def readyz(request: Request):
+    """Readiness probe: Supabase reachable and the detector weights present (models load lazily per camera)."""
+    from starlette.concurrency import run_in_threadpool
+
+    ok, checks = await run_in_threadpool(readiness, getattr(request.app.state, "camera_manager", None))
+    return JSONResponse({"status": "ready" if ok else "not_ready", "checks": checks}, status_code=200 if ok else 503)
 
 
 app.include_router(auth_routes.router)

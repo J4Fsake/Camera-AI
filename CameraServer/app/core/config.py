@@ -156,6 +156,11 @@ class Settings(BaseSettings):
         default="INFO",
         validation_alias=AliasChoices("LOG_LEVEL"),
     )
+    # "json" (one object per line, for Loki/Docker logs) or "text" (human-readable). Docker defaults to json.
+    log_format: Literal["json", "text"] = Field(
+        default="text",
+        validation_alias=AliasChoices("LOG_FORMAT"),
+    )
     # Serve /docs, /redoc and /openapi.json (unauthenticated). Turn off in production.
     enable_docs: bool = Field(
         default=True,
@@ -240,6 +245,11 @@ class Settings(BaseSettings):
     @classmethod
     def _upper_level(cls, value):
         return value.upper() if isinstance(value, str) else value
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def _lower_format(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
 
 
 @lru_cache

@@ -7,6 +7,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import AuthUnavailable
+from app.core.logging import camera_id_var
 
 from app.core.metrics import FRAMES_DROPPED, FRAMES_RECEIVED, stage_timer
 
@@ -31,6 +32,7 @@ def _device_token(websocket: WebSocket) -> Optional[str]:
 
 @router.websocket("/ws_camera/{camera_id}")
 async def ws_camera_endpoint(websocket: WebSocket, camera_id: str):
+    camera_id_var.set(camera_id)  # tags this connection's log lines (the task owns its own context)
     app = websocket.app
     camera_manager = app.state.camera_manager
     access = app.state.camera_access

@@ -1,5 +1,5 @@
 # Local stack. Later phases add more services (e.g. Redis, MediaMTX, workers) to this file.
-#   docker compose up --build api
+#   docker compose up --build            # api + prometheus (:9090) + grafana (:3000)
 services:
   api:
     build: ./CameraServer
@@ -18,6 +18,50 @@ services:
       KNOWN_FACES_PATH: /app/storage/known_faces
       KNOWN_FACE_EMBEDDINGS_PATH: /app/storage/known_face_embeddings
       YOLO_MODEL_PATH: /app/app/models/Yolo/best.onnx
+      LOG_FORMAT: json
     volumes:
       - ./CameraServer/storage:/app/storage
     restart: unless-stopped
+    healthcheck:
+      # /readyz also checks Supabase, which the compose health state should not depend on: use /healthz.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      # Local-dev defaults only; set GRAFANA_ADMIN_PASSWORD in your shell/.env for anything shared.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  grafana-data:
