@@ -109,11 +109,16 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("YOLO_MODEL_PATH"),
     )
 
-    # Detector backend of the shared InferenceEngine (P3-1 adds OpenVINO / TensorRT).
-    detector_backend: Literal["ultralytics-onnx"] = Field(
+    # Detector backend of the shared InferenceEngine (P3-1, see docs/adr/0002-detector-runtime.md):
+    # ultralytics-onnx | onnxruntime | openvino | tflite. YOLO_MODEL_PATH must match the runtime
+    # (ONNX file, OpenVINO IR .xml or .tflite).
+    detector_backend: Literal["ultralytics-onnx", "onnxruntime", "openvino", "tflite"] = Field(
         default="ultralytics-onnx",
         validation_alias=AliasChoices("DETECTOR_BACKEND"),
     )
+    # Intra-op threads of the detector runtime (0 = the runtime's default: all cores). Only the
+    # onnxruntime / openvino / tflite backends read it.
+    detector_threads: int = Field(default=0, ge=0, le=256, validation_alias=AliasChoices("DETECTOR_THREADS"))
     # Max frames (from different cameras) per detector call. Capped by the model's batch dimension:
     # best.onnx has a fixed batch of 1, so it runs requests one by one (round-robin) on one session.
     inference_batch_size: int = Field(default=4, ge=1, le=64, validation_alias=AliasChoices("INFERENCE_BATCH_SIZE"))

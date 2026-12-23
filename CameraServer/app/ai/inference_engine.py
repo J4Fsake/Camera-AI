@@ -73,15 +73,33 @@ class _Request:
     future: Future
 
 
-SUPPORTED_BACKENDS = ("ultralytics-onnx",)
+SUPPORTED_BACKENDS = ("ultralytics-onnx", "onnxruntime", "openvino", "tflite")
 
 
-def create_detector(backend: str, model_path: str, batch_size: int = 1) -> Detector:
-    """Build a detector backend. P3-1 adds OpenVINO / TensorRT here."""
+def create_detector(backend: str, model_path: str, batch_size: int = 1, threads: int = 0) -> Detector:
+    """Build a detector backend (P3-1). ``threads``: intra-op threads, 0 = the runtime's default.
+
+    * ``ultralytics-onnx``: ``ultralytics.YOLO`` over ONNX Runtime (the P1-5 default).
+    * ``onnxruntime``: the same model on a bare ONNX Runtime session (shared letterbox + NMS).
+    * ``openvino``: OpenVINO CPU; ``model_path`` may be an ONNX file or an IR ``.xml`` (INT8).
+    * ``tflite``: TFLite/LiteRT float32 or INT8, batch 1 (edge reference).
+    """
     if backend == "ultralytics-onnx":
         from app.ai.detectors.yolo_detector import Yolo_Detect
 
         return Yolo_Detect(str(model_path), batch_size=batch_size, warmup=True)
+    if backend == "onnxruntime":
+        from app.ai.detectors.runtimes import OrtDetector
+
+        return OrtDetector(model_path, batch_size=batch_size, threads=threads, warmup=True)
+    if backend == "openvino":
+        from app.ai.detectors.runtimes import OpenVinoDetector
+
+        return OpenVinoDetector(model_path, batch_size=batch_size, threads=threads, warmup=True)
+    if backend == "tflite":
+        from app.ai.detectors.runtimes import TfliteDetector
+
+        return TfliteDetector(model_path, batch_size=batch_size, threads=threads, warmup=True)
     raise ValueError(f"unknown detector backend {backend!r} (supported: {', '.join(SUPPORTED_BACKENDS)})")
 
 
@@ -311,8 +329,9 @@ def build_inference_engine(settings=None) -> InferenceEngine:
         from app.core.config import settings
 
     backend, path, batch = settings.detector_backend, settings.yolo_model_path, settings.inference_batch_size
+    threads = settings.detector_threads
     return InferenceEngine(
-        lambda: create_detector(backend, path, batch),
+        lambda: create_detector(backend, path, batch, threads),
         batch_size=batch,
         max_wait_ms=settings.inference_max_wait_ms,
         name=backend,
