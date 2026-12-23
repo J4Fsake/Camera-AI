@@ -327,8 +327,20 @@ class FakeCameraManager:
     def __init__(self):
         self.recorders = {}
 
+    def get(self, camera_id):
+        return self.recorders.get(camera_id)
+
     def get_or_create(self, camera_id):
         return self.recorders.setdefault(camera_id, FakeRecorder(camera_id))
+
+    def connect(self, camera_id, session):
+        return self.recorders.get(camera_id), None
+
+    def disconnect(self, camera_id, session):
+        return True
+
+    def status(self, camera_id):
+        return {"camera_id": camera_id, "state": "active" if camera_id in self.recorders else "offline"}
 
     def all_camera_ids(self):
         return list(self.recorders)
@@ -392,6 +404,7 @@ def test_route_inventory():
         "/images/delete", "/known_faces/albums", "/known_faces/images/{camera_id}/{album_name}",
         "/known_faces/upload", "/known_faces/delete", "/update_zone",
         "/cameras/{camera_id}/features/face-recognition", "/cameras/{camera_id}/features/person-detection",
+        "/cameras/{camera_id}/status",
     }
 
 
@@ -437,6 +450,10 @@ def test_owner_stream_flow(app_client):
     assert r.status_code == 200
     body = r.json()
     assert body["expires_in"] == 60 and body["stream_url"].startswith("/video_stream?")
+    # No recorder (camera never connected): 404, and viewing does not create one
+    assert client.get(body["stream_url"]).status_code == 404
+    assert app.state.camera_manager.recorders == {}
+    app.state.camera_manager.get_or_create(CAM_A)  # camera connected
     assert client.get(body["stream_url"]).status_code == 200
     # Camera B's viewer cannot reuse camera A's token
     assert client.get("/video_stream", params={"camera_id": CAM_B, "token": body["token"]}).status_code == 403
@@ -462,8 +479,15 @@ def test_owner_playback_token(app_client):
 
 def test_owner_feature_toggle(app_client):
     app, client = app_client
-    r = client.post(f"/cameras/{CAM_A}/features/person-detection", json={"enabled": True}, headers=bearer(USER_A))
-    assert r.status_code == 200
+    url = f"/cameras/{CAM_A}/features/person-detection"
+    # Offline camera: accepted, but no recorder is created (no model loading)
+    r = client.post(url, json={"enabled": True}, headers=bearer(USER_A))
+    assert r.status_code == 200 and r.json()["live"] is False
+    assert app.state.camera_manager.recorders == {}
+    # Running recorder: applied live
+    app.state.camera_manager.get_or_create(CAM_A)
+    r = client.post(url, json={"enabled": True}, headers=bearer(USER_A))
+    assert r.json()["live"] is True
     assert app.state.camera_manager.recorders[CAM_A].flags == {"person": True}
 
 

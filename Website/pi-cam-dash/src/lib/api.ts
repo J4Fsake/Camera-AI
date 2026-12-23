@@ -125,3 +125,20 @@ export async function createDeviceToken(camera: ServerCamera): Promise<string> {
   );
   return data.device_token;
 }
+
+export interface CameraStatus {
+  camera_id: string;
+  /** `active`: frames arriving; `idle`: camera disconnected or silent; `offline`: server has no recorder. */
+  state: "active" | "idle" | "offline";
+  online: boolean;
+  connected: boolean;
+  last_frame_age_seconds: number | null;
+  fps: number;
+  viewers: number;
+}
+
+/** Live state of the camera as seen by the server (the camera websocket), not by this browser. */
+export async function getCameraStatus(camera: ServerCamera): Promise<CameraStatus> {
+  const response = await apiFetch(camera, `/cameras/${encodeURIComponent(camera.id)}/status`);
+  return (await response.json()) as CameraStatus;
+}

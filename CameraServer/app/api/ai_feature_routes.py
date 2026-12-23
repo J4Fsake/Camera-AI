@@ -17,14 +17,16 @@ def change_state_of_face_recognition(
     body: FeatureToggleRequest,
     camera_id: str = Depends(camera_owner),
 ):
-    camera_manager = request.app.state.camera_manager
-    recorder = camera_manager.get_or_create(camera_id)
-
-    recorder.set_face_recognition(body.enabled)
+    # Offline camera: nothing to apply (no model is loaded); the website persists the flag to
+    # Supabase and a recorder reads it when the camera connects.
+    recorder = request.app.state.camera_manager.get(camera_id)
+    if recorder is not None:
+        recorder.set_face_recognition(body.enabled)
 
     return {
         "camera_id": camera_id,
-        "face_recognition_enabled": body.enabled
+        "face_recognition_enabled": body.enabled,
+        "live": recorder is not None,
     }
 
 
@@ -34,12 +36,12 @@ def change_state_of_person_detection(
     body: FeatureToggleRequest,
     camera_id: str = Depends(camera_owner),
 ):
-    camera_manager = request.app.state.camera_manager
-    recorder = camera_manager.get_or_create(camera_id)
-
-    recorder.set_person_detection(body.enabled)
+    recorder = request.app.state.camera_manager.get(camera_id)
+    if recorder is not None:
+        recorder.set_person_detection(body.enabled)
 
     return {
         "camera_id": camera_id,
-        "person_detection_enabled": body.enabled
+        "person_detection_enabled": body.enabled,
+        "live": recorder is not None,
     }

@@ -188,7 +188,7 @@ class _FakeRecorder:
 
 
 class _FakeCameraManager:
-    def get_or_create(self, camera_id):
+    def get(self, camera_id):
         return _FakeRecorder()
 
 

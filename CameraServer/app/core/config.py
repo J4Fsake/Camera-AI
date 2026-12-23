@@ -118,6 +118,19 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("FRAME_SKIP"),
     )
 
+    # ---- Recorder lifecycle ----
+    # No frame for this long (or the camera websocket closed): finalize the open mp4 segment and mark
+    # the recorder IDLE (camera offline). The next frame opens a new segment.
+    recorder_idle_timeout_seconds: float = Field(
+        default=10.0, gt=0, le=3600,
+        validation_alias=AliasChoices("RECORDER_IDLE_TIMEOUT_SECONDS"),
+    )
+    # An IDLE recorder with no camera connected is stopped (threads joined, models freed) after this.
+    recorder_evict_after_seconds: float = Field(
+        default=600.0, ge=0, le=7 * 86400,
+        validation_alias=AliasChoices("RECORDER_EVICT_AFTER_SECONDS"),
+    )
+
     # ---- Notification sender accounts ----
     gmail_user: Optional[str] = Field(
         default=None,

@@ -28,6 +28,8 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 | 2026-12-23 | P1-1 (task/P1-1) | S1 | 14.2 | - | **5** | 515 | 3.20 Mbit/s | 40 / 68 ms | **810 encode / 810 frame xử lý**; encode_mjpeg p50/p95 0.5/1.0 ms (q80); viewer 14.1 fps thô = 14.1 duy nhất, 3.2 Mbit/s; GET /openapi.json p50/max 2/9 ms; 47/858 bỏ ở `worker_drain` (PERF-8, chưa sửa) |
 | 2026-12-23 | A/B: origin/main 4e50f46 (trước P1-1) | S2 | 14.3 | - | 102 | 516 | 3.20 Mbit/s | 66 / 106 ms | 5 viewer; **52292 encode / 824 frame**; mỗi viewer 179 fps thô / 14.2 duy nhất, 67 Mbit/s; MJPEG 905 frame/s gửi; GET /openapi.json p50/max **12/37 ms** |
 | 2026-12-23 | P1-1 (task/P1-1) | S2 | 14.1 | - | **6** | 513 | 3.20 Mbit/s | 38 / 69 ms | 5 viewer; **809 encode / 809 frame** (không nhân theo số viewer); mỗi viewer 14.1 fps thô = duy nhất, 3.2 Mbit/s; MJPEG 71 frame/s gửi (= 5 × 14.1); GET /openapi.json p50/max 2/8 ms |
+| 2026-12-23 | P1-2 (task/P1-2) | S1 | 14.6 | - | 5 | 389 | 3.23 Mbit/s | 31 / 65 ms | **30 s** (không phải 60 s); decode chuyển sang worker, p50 1.3 ms; 394 encode / 394 frame; **13/407 frame bỏ (3%)**, trước 5% (PERF-8 giảm: nhánh AI tắt chỉ ngủ phần còn lại của 1/15 s); GET /openapi.json p50/max 2/14 ms |
+| 2026-12-23 | P1-2 (task/P1-2) | S3 | 14.8 | 65.8 / 96.6 | 992 | 584 | 3.23 Mbit/s | 79 / 198 ms | **30 s**; decode p50 1.4 ms (trên worker, không còn trên event loop); track p50/p95 1.1/1.9 ms; face p50/p95 121/147 ms; 6/406 frame rơi; 1 thông báo; GET /openapi.json p50/max 2/16 ms |
 
 ### Nhận xét baseline (chưa tối ưu gì)
 
@@ -53,3 +55,9 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 - **S2** — 1 camera, 5 viewer, AI tắt (lộ rõ PERF-1)
 - **S3** — 1 camera, 1 viewer, detection + face bật
 - **S4** — 4 camera, 2 viewer mỗi camera, detection + face bật
+
+### P1-2 — Ingest không chặn + vòng đời recorder (2026-12-23)
+
+- **Latency event loop khi camera kết nối lần đầu** (server offline `--ai on`, poll `GET /openapi.json` mỗi 50 ms, cửa sổ 15 s kể từ lúc chạy `sim_cameras`; script tạm, 2 lượt A/B xen kẽ trên cùng máy, có agent khác chạy song song): origin/main (P4-2 đã merge) max **451 / 393 ms**, P1-2 max **120 / 157 ms**; p50 cả hai ~3 ms. Trên main `get_or_create` (Supabase + load model) chạy ngay trên event loop; với Supabase thật (vài round-trip mạng) khoảng đứng còn dài hơn, ở đây Supabase bị stub nên chỉ còn thời gian load model. Phần ~100-150 ms còn lại ở P1-2 là tranh GIL khi load model trong thread.
+- **Tắt client giữa chừng / tắt server**: `sim_cameras` bị kill (TerminateProcess, không có close handshake) sau ~15 s, chạy lại 10 s, rồi gửi Ctrl+Break cho server đang nhận frame: 2 file mp4 (80 và 20 frame), `ffprobe -v error -count_frames` không báo lỗi, `meta.json` có `end` cho cả hai; server thoát sau 0.4 s.
+- S1/S3 ở bảng trên đo 30 s (không phải 60 s như baseline) nên chỉ dùng để kiểm tra không thụt lùi.

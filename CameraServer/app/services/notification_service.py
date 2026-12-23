@@ -1,7 +1,7 @@
 import time
 import threading
 from collections import defaultdict
-from queue import Queue
+from queue import Full, Queue
 
 from app.utils.notification import Notification
 from app.core.config import GMAIL, APP_PASSWORD, TELEGRAM_BOT_TOKEN
@@ -45,13 +45,28 @@ class NotificationService:
         except:
             NOTIFICATIONS.labels("queue", "dropped").inc()
 
+    def stop(self):
+        """End the sender thread (recorder stopped). Messages still queued are dropped."""
+        while True:
+            try:
+                self._queue.put_nowait(None)
+                return
+            except Full:
+                try:
+                    self._queue.get_nowait()
+                except Exception:
+                    pass
+
     # --------------------------------------------------
     def _worker_loop(self):
         while True:
             try:
-                message, image_path = self._queue.get()
+                item = self._queue.get()
             except:
                 continue
+            if item is None:
+                return
+            message, image_path = item
 
             if self.gmail_list:
                 try:

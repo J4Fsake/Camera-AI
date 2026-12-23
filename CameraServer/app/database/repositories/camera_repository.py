@@ -53,41 +53,39 @@ class CameraRepository:
         return bool(response.data)
 
     @staticmethod
-    def get_user_id(camera_id: str) -> str:
-        response = (
-            supabase
-            .from_("cameras")
-            .select("user_id")
-            .eq("id", camera_id)
-            .single()
-            .execute()
-        )
-
-        if not response.data:
-            return ""
-        
-        return response.data.get("user_id", "")
-    
+    def get_user_id(camera_id: str) -> Optional[str]:
+        """Owner of the camera, or ``None`` if the camera does not exist (no exception)."""
+        return CameraRepository.get_owner_id(camera_id)
 
     @staticmethod
-    def get_state_of_camera(camera_id: str):
+    def get_state_of_camera(camera_id: str) -> Optional[dict]:
+        """AI feature flags of the camera, or ``None`` if the camera does not exist."""
         response = (
             supabase
             .from_("cameras")
             .select("person_detection_enabled", "face_recognition_enabled")
             .eq("id", camera_id)
-            .single()
+            .limit(1)
             .execute()
         )
-
-        if not response.data:
-            return ""
-        
+        rows = response.data or []
+        if not rows:
+            return None
+        row = rows[0]
         return {
-            "person_detection_enabled": response.data.get(
-                "person_detection_enabled", False
-            ),
-            "face_recognition_enabled": response.data.get(
-                "face_recognition_enabled", False
-            )
+            "person_detection_enabled": bool(row.get("person_detection_enabled") or False),
+            "face_recognition_enabled": bool(row.get("face_recognition_enabled") or False),
         }
+
+    @staticmethod
+    def set_online(camera_id: str, online: bool) -> bool:
+        """``cameras.is_online``, written by the server from the camera websocket state (needs the
+        service-role key: RLS hides other users' rows). Returns False if no such camera."""
+        response = (
+            supabase
+            .table("cameras")
+            .update({"is_online": bool(online)})
+            .eq("id", camera_id)
+            .execute()
+        )
+        return bool(response.data)

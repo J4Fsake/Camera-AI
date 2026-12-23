@@ -17,7 +17,10 @@ import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Video, Plus, Trash2 } from "lucide-react";
 import { PolygonOverlay } from "@/components/PolygonOverlay";
 import { VideoPolygonEditor } from "@/components/VideoPolygonEditor";
-import { apiPost, closeStream, getStreamUrl } from "@/lib/api";
+import { apiPost, closeStream, getCameraStatus, getStreamUrl } from "@/lib/api";
+
+// How often the online indicator asks the server (GET /cameras/{id}/status).
+const STATUS_POLL_MS = 5000;
 
 interface Camera {
   id: string;
@@ -52,6 +55,9 @@ const CameraView = () => {
   const [editorUrl, setEditorUrl] = useState<string>("");
   const streamTokenRef = useRef<string | null>(null);
   const cameraRef = useRef<Camera | null>(null);
+  // Online = the server receives frames from the camera (null until the first answer).
+  const [online, setOnline] = useState<boolean | null>(null);
+  const onlineRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -79,16 +85,55 @@ const CameraView = () => {
     fetchCamera();
     fetchZones();
 
-    // Cleanup khi component unmount để đóng kết nối stream và cập nhật trạng thái
+    // Cleanup khi component unmount để đóng kết nối stream
     return () => {
       releaseStream();
-      if (id) {
-        supabase.from("cameras").update({ is_online: false }).eq("id", id);
-      }
       setCamera(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Trạng thái trực tuyến do server báo (camera có đang gửi hình không). `cameras.is_online` cũng do
+  // server ghi; trình duyệt không ghi nữa.
+  useEffect(() => {
+    if (!camera?.stream_url) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const status = await getCameraStatus(camera);
+        if (cancelled) return;
+        const wasOnline = onlineRef.current;
+        onlineRef.current = status.online;
+        setOnline(status.online);
+        // The camera came (back) online: the <img> may have failed while it was offline (404).
+        if (status.online && wasOnline === false) {
+          refreshStream();
+        }
+      } catch (error) {
+        if (!cancelled) console.error("Error fetching camera status:", error);
+      }
+    };
+    poll();
+    const timer = window.setInterval(poll, STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera?.id, camera?.stream_url]);
+
+  const refreshStream = async () => {
+    const cam = cameraRef.current;
+    if (!cam) return;
+    try {
+      releaseStream();
+      const session = await getStreamUrl(cam);
+      streamTokenRef.current = session.token;
+      setStreamUrl(session.url);
+    } catch (error) {
+      console.error("Error refreshing stream:", error);
+    }
+  };
 
   // Stop this tab's viewer on the server (other tabs have their own tokens).
   const releaseStream = () => {
@@ -121,12 +166,6 @@ const CameraView = () => {
           const session = await getStreamUrl(data);
           streamTokenRef.current = session.token;
           setStreamUrl(session.url);
-
-          // Cập nhật trạng thái trực tuyến trong database
-          await supabase
-            .from("cameras")
-            .update({ is_online: true })
-            .eq("id", id);
         } catch (err) {
           console.error("Error authenticating with camera:", err);
           toast({
@@ -231,14 +270,8 @@ const CameraView = () => {
     }
   };
 
-  const handleBack = async () => {
+  const handleBack = () => {
     releaseStream();
-
-    // Cập nhật trạng thái ngoại tuyến trong database
-    if (id) {
-      await supabase.from("cameras").update({ is_online: false }).eq("id", id);
-    }
-
     navigate("/dashboard");
   };
 
@@ -279,11 +312,11 @@ const CameraView = () => {
           <div className="flex items-center gap-2">
             <div
               className={`h-2 w-2 rounded-full ${
-                camera.is_online ? "bg-accent animate-pulse" : "bg-muted"
+                (online ?? camera.is_online) ? "bg-accent animate-pulse" : "bg-muted"
               }`}
             />
             <span className="text-sm text-muted-foreground">
-              {camera.is_online ? "Trực tuyến" : "Ngoại tuyến"}
+              {(online ?? camera.is_online) ? "Trực tuyến" : "Ngoại tuyến"}
             </span>
           </div>
         </div>
@@ -305,6 +338,13 @@ const CameraView = () => {
               imageUrl={streamUrl}
               onDeleteZone={handleDeleteZone}
             />
+            {online === false && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/70 pointer-events-none">
+                <p className="text-sm text-white/80">
+                  Camera đang ngoại tuyến (server không nhận được hình)
+                </p>
+              </div>
+            )}
           </div>
         </Card>
 
