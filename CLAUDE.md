@@ -110,6 +110,12 @@ python tools/bench/worker_bench.py --camera-id <uuid> --duration 60 --worker-pid
 # P2-4: glass-to-glass latency in headless Edge (the real LiveVideo on the dev-only page bench/live.html; frames stamped by sim_cameras)
 cd Website/pi-cam-dash && npx vite --port 28080 --host 127.0.0.1      # serves /bench/live.html (never in `vite build`)
 cd tools/bench && npm ci && node live_latency.mjs --page http://127.0.0.1:28080/bench/live.html --server http://127.0.0.1:8000 --viewers 10 [--only webrtc|hls|mjpeg] [--containers api,mediamtx,worker]
+# P4-3: full-stack load test. compose.bench.yml = the real compose stack (mediamtx, redis, api, worker, event-consumer) with offline stubs; results as JSON in docs/bench-results/, charts via make_charts.py
+pip install aiortc   # whep_viewers.py (browserless WebRTC viewers); keep av==18.1.1
+python tools/bench/run_stack_bench.py --scenario S4 --video <file.mp4> --out docs/bench-results/stack-S4.json   # S1-S4/S6, or --cameras N --viewers M [--light-viewers K] --ai on|off [--frame-skip 2]
+python tools/bench/run_bench.py --label legacy-S5-cams8 --cameras 8 --viewers-per-cam 0 --ai on --video <file.mp4> --json docs/bench-results/legacy-S5-cams8.json   # legacy_ws sweep
+python tools/bench/event_latency.py --sqlite c.sqlite --sends 'sends-*.jsonl'   # events.started_at -> notification sent
+python tools/bench/make_charts.py   # docs/img/bench_*.png
 # P2-3: offline consumer (SQLite instead of Supabase, stub senders log one JSON line per send) + e2e driver
 python tools/bench/run_consumer_offline.py --redis-url redis://127.0.0.1:6379/0 --db c.sqlite --sends sends.jsonl [--fail-telegram]
 python tools/bench/consumer_e2e.py --redis-url redis://127.0.0.1:6379/0 --events 300 --kill 4 [--consumers 3 | --fail-telegram]

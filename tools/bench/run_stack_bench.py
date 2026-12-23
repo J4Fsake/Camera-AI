@@ -412,7 +412,7 @@ def main():
             out_dir.mkdir(parents=True, exist_ok=True)
             subprocess.run(["docker", "cp", f"{stack.container('event-consumer')}:/tmp/.", str(out_dir)], check=False,
                            capture_output=True)
-            result["events_dir"] = str(out_dir)
+            result["events_dir"] = out_dir.name
         print(json.dumps(result, indent=2))
         print(markdown_row(result), flush=True)
         if args.out:

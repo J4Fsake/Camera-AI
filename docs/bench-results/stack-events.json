@@ -58,6 +58,5 @@
   "env": {
     "BENCH_AI": "on",
     "BENCH_EVENT_COOLDOWN": "0.0"
-  },
-  "events_dir": "C:\\Users\\n21dc\\AppData\\Local\\Temp\\claude\\s\\264716346363\\scratchpad\\p43\\events-stack"
+  }
 }

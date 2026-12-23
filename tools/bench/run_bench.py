@@ -279,7 +279,9 @@ def main():
         cam_in = [c["mbit_s"] for c in cam_json["cameras"].values()]
         lat50 = [v["latency_p50_ms"] for v in views if v.get("latency_p50_ms") is not None]
         lat95 = [v["latency_p95_ms"] for v in views if v.get("latency_p95_ms") is not None]
-        ms = lambda x: None if x is None else x * 1000
+        def ms(x):
+            return None if x is None else x * 1000
+
         cpu = sum(cpu_samples) / len(cpu_samples) if cpu_samples else None
         rss = max(rss_samples) if rss_samples else None
         uniq = [v["unique_fps_per_viewer"] for v in views]
