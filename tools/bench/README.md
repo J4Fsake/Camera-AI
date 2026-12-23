@@ -36,6 +36,14 @@ the offline server and both simulators, waits for the models to load and the fra
 * ingest bandwidth per camera: bytes the simulator sent / seconds;
 * latency: viewer-side `now - burned-in send time` (sender and viewer share the machine clock). It covers
   WS send, decode, queue, pipeline, draw, MJPEG encode and delivery.
+* encode count: observations of `pipeline_stage_seconds{stage="encode_mjpeg"}` vs frames processed. Since
+  P1-1 each processed frame is encoded at most once (and not at all with 0 viewers), whatever the viewer count;
+* API responsiveness: one `GET /openapi.json` per second during the window (same event loop as the streams),
+  reported as p50/max ms.
+
+`sim_viewers.py` cuts each multipart part by its `Content-Length` header (sent since P1-1); against an
+older server without it, a part is only complete when the next boundary arrives, which adds up to one
+frame interval to the measured latency.
 
 The simulators also eat CPU on the same machine (a few % of a core per camera for JPEG encoding); that
 is not included in the server CPU figure but does share the cores.

@@ -24,6 +24,10 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 | 2026-12-23 | baseline (e0a2df9 + P0-6 instrumentation) | S4 | 3.4 | 306.0 / 608.9 | 894 | 1998 | 3.22 Mbit/s | 436 / 2381 ms | 60 s, 4 cam, 8 viewer; face p50/p95 252/493 ms; track p95 1097 ms; viewer 57 fps thô / 2.2 duy nhất; **2153/2936 frame rơi (73%)**; 7 thông báo |
 | 2026-12-23 | A/B "trước" P1-3 (origin/main 4e50f46, DeepSORT, frame_skip 5) | S3 | 11.4 | 73.2 / 128.8 | 811 | 882 | 3.19 Mbit/s | 107 / 382 ms | 60 s; **đo cùng lúc với 2-3 agent khác đang dùng CPU** (chạy ngay trước dòng dưới); track p50/p95 0.7/117.1 ms; face p50/p95 120/149 ms; viewer 657 fps thô / 11.1 duy nhất; 185/834 frame rơi (22%); 3 thông báo |
 | 2026-12-23 | P1-3 (ByteTrack, frame_skip 2) | S3 | 14.2 | 88.8 / 147.2 | 983 | 576 | 3.18 Mbit/s | 103 / 260 ms | 60 s, ngay sau dòng trên, cùng tải nền; track p50/p95 0.9/2.0 ms; face p50/p95 150/195 ms; viewer 529 fps thô / 13.4 duy nhất; **46/856 frame rơi (5%)**; 2 thông báo. YOLO chạy mỗi 2 frame thay vì 5 nên CPU cao hơn và inference p50 tăng (tranh CPU), nhưng tracker không còn embedder MobileNet (track p95 117 → 2 ms, RAM −300 MB) |
+| 2026-12-23 | A/B: origin/main 4e50f46 (trước P1-1) | S1 | 14.0 | - | 97 | 516 | 3.20 Mbit/s | 42 / 74 ms | chạy ngay trước dòng dưới; **57943 encode / 800 frame xử lý** (72 encode/frame); viewer 1020 fps thô / 14.0 duy nhất, 380 Mbit/s; MJPEG 1011 frame/s gửi; GET /openapi.json p50/max 3/13 ms; 59/860 frame bỏ ở `worker_drain` |
+| 2026-12-23 | P1-1 (task/P1-1) | S1 | 14.2 | - | **5** | 515 | 3.20 Mbit/s | 40 / 68 ms | **810 encode / 810 frame xử lý**; encode_mjpeg p50/p95 0.5/1.0 ms (q80); viewer 14.1 fps thô = 14.1 duy nhất, 3.2 Mbit/s; GET /openapi.json p50/max 2/9 ms; 47/858 bỏ ở `worker_drain` (PERF-8, chưa sửa) |
+| 2026-12-23 | A/B: origin/main 4e50f46 (trước P1-1) | S2 | 14.3 | - | 102 | 516 | 3.20 Mbit/s | 66 / 106 ms | 5 viewer; **52292 encode / 824 frame**; mỗi viewer 179 fps thô / 14.2 duy nhất, 67 Mbit/s; MJPEG 905 frame/s gửi; GET /openapi.json p50/max **12/37 ms** |
+| 2026-12-23 | P1-1 (task/P1-1) | S2 | 14.1 | - | **6** | 513 | 3.20 Mbit/s | 38 / 69 ms | 5 viewer; **809 encode / 809 frame** (không nhân theo số viewer); mỗi viewer 14.1 fps thô = duy nhất, 3.2 Mbit/s; MJPEG 71 frame/s gửi (= 5 × 14.1); GET /openapi.json p50/max 2/8 ms |
 
 ### Nhận xét baseline (chưa tối ưu gì)
 
@@ -32,6 +36,16 @@ Số liệu đo bằng `tools/bench` (xem `tools/bench/README.md`). S0 là kịc
 - CPU của S3/S4 ~8-9 nhân do onnxruntime/torch dùng hết luồng, nên 4 camera tranh nhau CPU chứ không scale tuyến tính.
 - "Pipeline FPS" ở S0-S2 (14.1-14.2) thấp hơn 15 vì nhánh AI tắt còn `time.sleep(1/15)` sau mỗi frame rồi vứt các frame đang chờ (stage `worker_drain`, ~5% frame, PERF-8).
 - Cửa sổ đo thực tế là 57 s của lượt chạy 60 s (3 s đầu để viewer kết nối); mọi số trong bảng là delta `/metrics` trong 57 s đó.
+
+### P1-1 — FrameHub (A/B ngay liền nhau, 2026-12-23)
+
+- Đo A/B liên tiếp, cùng máy, cùng cổng, cùng bộ `tools/bench` (bản của nhánh P1-1, chép sang một worktree tạm của `origin/main`): S1 main → S1 P1-1 → S2 main → S2 P1-1, mỗi lượt 60 s + warmup 10 s, 11:16–11:23. **Có tải song song**: các agent P0-4 và P1-3 đang chạy pytest/benchmark trên cùng máy, nên số tuyệt đối dao động vài % (baseline P0-6: S1 102 %, S2 101 %; lượt A/B này: 97 % / 102 %).
+- **CPU 97-102 % → 5-6 %** (S1/S2), tức gần bằng S0 (không viewer, 4 %): chi phí MJPEG giờ chỉ là 1 lần `imencode` (~0.5 ms) mỗi frame xử lý, chia sẻ cho mọi viewer. Số encode = số frame xử lý (810/810, 809/809), trước đó 72 encode/frame (S1) và 63/frame (S2).
+- Viewer nhận đúng 14.1 fps = fps của pipeline, không còn frame lặp; băng thông mỗi viewer 380 / 67 Mbit/s → 3.2 Mbit/s (≈ băng thông vào, JPEG q80 thay cho mặc định q95 của OpenCV).
+- Event loop không còn bị chặn: `GET /openapi.json` trong lúc stream 5 viewer p50/max 12/37 ms → 2/8 ms; độ trễ end-to-end S2 66/106 → 38/69 ms (S1 42/74 → 40/68).
+- Số đo trên nhánh P1-1 trước khi rebase lên P0-4 (auth) và P1-3 (ByteTrack): S1/S2 tắt AI nên P1-3 không ảnh hưởng; P0-4 chỉ đổi cách lấy stream token lúc kết nối.
+- "Pipeline FPS" ~14.1 vẫn < 15 vì PERF-8 (nhánh AI tắt ngủ `1/15` s và bỏ frame), ngoài phạm vi P1-1.
+- Công cụ đo đổi theo: `sim_viewers.py` cắt part theo `Content-Length` (server gửi từ P1-1) và dừng đúng hạn cả khi không có byte nào tới (server mới không gửi gì khi camera ngừng); `sim_cameras` chạy dư 20 s để không tắt trước khi cửa sổ đo kết thúc; `run_bench.py` in thêm số encode/số frame và độ trễ `GET /openapi.json`.
 
 ## Kịch bản chuẩn
 

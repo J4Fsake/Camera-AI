@@ -43,7 +43,7 @@ Mức độ: 🔴 nghiêm trọng · 🟠 cao · 🟡 trung bình · ⚪ thấp
 
 | ID | Mức | Vấn đề | Vị trí | Trạng thái |
 |---|---|---|---|---|
-| PERF-1 | 🔴 | `generate_frames` chạy vòng lặp bận: encode lại cùng một frame liên tục, không chờ frame mới, không giới hạn tốc độ, và mỗi viewer encode riêng. Đây là generator đồng bộ chạy trong hàm async, nên `imencode` và `time.sleep` **chặn event loop**. | `services/streamming_service.py:457-468` · `api/stream_routes.py:38` | OPEN |
+| PERF-1 | 🔴 | `generate_frames` chạy vòng lặp bận: encode lại cùng một frame liên tục, không chờ frame mới, không giới hạn tốc độ, và mỗi viewer encode riêng. Đây là generator đồng bộ chạy trong hàm async, nên `imencode` và `time.sleep` **chặn event loop**. | `services/streamming_service.py:457-468` · `api/stream_routes.py:38` | FIXED (P1-1) |
 | PERF-2 | 🟠 | WS handler `imdecode` trên event loop và decode cả những frame mà queue sẽ bỏ. `get_or_create` (truy vấn Supabase và load 4 model) chạy trong hàm async, nên server đứng vài giây. | `api/ws_routes.py:16,28-31` · `api/zones_routes.py:18` | OPEN |
 | PERF-3 | 🟠 | Mỗi lần cập nhật embedding, code tạo mới `FaceRecognizer`, tức load lại RetinaFace và ArcFace ngay trong vòng xử lý (lúc khởi động đã 2 lần). | `services/streamming_service.py:58,178-183` · `ai/recognizers/uniface_recognizer.py:12` | OPEN |
 | PERF-4 | 🟠 | Face recognition chạy đồng bộ trong pipeline (khoảng 50–100ms mỗi crop trên CPU). Phép so khớp là vòng for O(N·M) bằng Python. | `services/streamming_service.py:225` · `ai/recognizers/uniface_recognizer.py:55` | OPEN |

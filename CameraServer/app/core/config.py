@@ -140,6 +140,12 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("METRICS_TOKEN"),
     )
 
+    # ---- MJPEG live view ----
+    # JPEG quality of the live stream (encoded once per frame, shared by every viewer).
+    mjpeg_quality: int = Field(default=80, ge=1, le=100, validation_alias=AliasChoices("MJPEG_QUALITY"))
+    # Max simultaneous /video_stream viewers per camera; 0 = unlimited.
+    mjpeg_max_viewers: int = Field(default=10, ge=0, validation_alias=AliasChoices("MJPEG_MAX_VIEWERS"))
+
     # ---- HTTP / logging ----
     # Comma-separated list, e.g. "http://localhost:8080,https://dash.example.com".
     cors_origins: Annotated[list[str], NoDecode] = Field(

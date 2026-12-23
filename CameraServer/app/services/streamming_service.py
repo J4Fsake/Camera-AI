@@ -10,8 +10,9 @@ from queue import Queue, Empty
 
 from app.core.config import RECORDINGS_PATH, settings
 from app.core.metrics import (
-    EVENT_QUEUE_DEPTH, FRAMES_DROPPED, FRAMES_PROCESSED, PIPELINE_FPS, stage_timer,
+    EVENT_QUEUE_DEPTH, FRAMES_DROPPED, FRAMES_PROCESSED, MJPEG_VIEWERS, PIPELINE_FPS, stage_timer,
 )
+from app.services.frame_hub import FrameHub
 from app.utils.frame_drawer import FrameDrawer
 from app.ai.recognizers.uniface_recognizer import FaceRecognizer
 
@@ -110,6 +111,10 @@ class StreamRecorder:
 
         self.is_running = True
         self.last_drawn_frame = None
+        # MJPEG fan-out: the worker encodes each frame once (only while someone watches).
+        self.hub = FrameHub(camera_id, max_viewers=settings.mjpeg_max_viewers,
+                            jpeg_quality=settings.mjpeg_quality)
+        MJPEG_VIEWERS.labels(camera_id).set_function(lambda: self.hub.viewer_count)
 
         threading.Thread(target=self._worker_loop, daemon=True).start()
         threading.Thread(target=self._event_worker, daemon=True).start()
@@ -170,7 +175,7 @@ class StreamRecorder:
                 with stage_timer("draw"):
                     self.drawer.draw_fps(frame, self.avg_fps)
                 self._write_video(frame)
-                self.last_drawn_frame = frame.copy()
+                self._publish(frame)
                 time.sleep(1 / self.fixed_fps)
                 continue
 
@@ -293,7 +298,7 @@ class StreamRecorder:
             self._write_video(frame)
 
             self.frame_id += 1
-            self.last_drawn_frame = frame.copy()
+            self._publish(frame)
 
     # ==============================================================
     # EVENT WORKER
@@ -484,25 +489,17 @@ class StreamRecorder:
     # ==============================================================
     # MJPEG streaming
     # ==============================================================
-    def generate_frames(self):
-        while self.is_running:
-            frame = self.last_drawn_frame
-            if frame is None:
-                time.sleep(0.05)
-                continue
-            with stage_timer("encode_mjpeg"):
-                ok, buffer = cv2.imencode(".jpg", frame)
-            if ok:
-                yield (
-                    b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
-                    + buffer.tobytes() + b"\r\n"
-                )
+    def _publish(self, frame):
+        # `frame` is not touched after this point, so no copy is needed.
+        self.last_drawn_frame = frame
+        self.hub.publish_bgr(frame)
 
     # ==============================================================
     # Stop
     # ==============================================================
     def stop(self):
         self.is_running = False
+        self.hub.close()
         if self.out:
             self._update_meta_end()
             self.out.release()
