@@ -75,6 +75,7 @@ opus = architecture, security, concurrency, AI pipeline. sonnet = infra, tooling
 | P0-6 | sonnet/high | task/P0-6 | #5 | MERGED | wave 2; cleaned up. Baseline in BENCHMARKS.md. New PERF-8, OPS-7 |
 | P1-1 | opus/high | task/P1-1 | #9 | MERGED | wave 3; cleaned up. S2 CPU 102%→6% |
 | P1-2 | opus/high | task/P1-2 | — | RUNNING | wave 4 |
+| P4-2 | sonnet/medium | task/P4-2 | #10 | MERGED | wave 4; cleaned up. Merged before PR CI finished; main CI verified green afterwards |
 | P1-3 | opus/medium | task/P1-3 | #7 | MERGED | wave 3; cleaned up. S3 11.4→14.2 fps. New BUG-16 |
 | P1-4 | opus/high | task/P1-4 | — | RUNNING | wave 4 |
 | P0-4 | opus/high | task/P0-4 | #6 | MERGED | wave 3; cleaned up. USER STEPS: apply 2 migrations, new .env keys (see PR #6). New SEC-9, BUG-15, OPS-8 |
@@ -115,7 +116,8 @@ decide, commit, push, open a PR and merge it. Work autonomously to completion.
    steps for the user in the PR body and in the task's Changelog line instead.
 6. Verify per the brief's "Kiểm chứng". If a step cannot run (no camera, no Supabase, no GPU), say so.
    If tests/lint exist (after P4-1): pytest and npm run lint must pass, and before merging wait for
-   CI with `gh pr checks <n> --watch`; fix failures before merging.
+   CI with `gh pr checks <n> --watch` until every check has COMPLETED and passed (re-run the command if
+   it returns while checks are pending or none are listed yet); fix failures before merging.
 7. Bookkeeping in the same branch: PLAN.md row → DONE, add one Changelog line at the END of the list
    (`2026-MM-DD · <ID> · what changed · measured numbers`), REVIEW IDs → `FIXED (<ID>)`, update
    CLAUDE.md if commands/architecture/API changed. Do NOT edit docs/ORCHESTRATION.md.
