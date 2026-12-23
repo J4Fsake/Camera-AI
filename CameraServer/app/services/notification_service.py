@@ -11,12 +11,18 @@ The result is the event's ``notify_status``::
 
 ``status``: ``sent`` (every recipient), ``partial``, ``failed`` (none; ``error`` = last error) or
 ``skipped`` (server has no credentials for the channel, or the channel is not supported).
+
+Idempotent redelivery (P2-3 event consumer): ``already_sent`` = ``{(channel, recipient)}`` that got
+this alert in an earlier delivery; they are counted as sent (``already_sent`` in the channel's
+status) and not contacted again. ``on_result(channel, recipient, status, attempts, error)`` is called
+right after each recipient (``sent`` | ``failed`` | ``skipped``) so the caller can record it before the
+next one.
 """
 
 import logging
 import threading
 from collections import defaultdict
-from typing import Callable, Dict, Optional
+from typing import Callable, Collection, Dict, Optional, Tuple
 
 from tenacity import (
     Retrying,
@@ -68,10 +74,21 @@ class NotificationService:
         self._sleep = sleep or self._stop.wait
 
     # --------------------------------------------------
-    def notify(self, accounts: list, subject: str, body: str, image_path: Optional[str] = None) -> dict:
-        grouped = defaultdict(list)
+    def notify(self, accounts: list, subject: str, body: str, image_path: Optional[str] = None, *,
+               already_sent: Optional[Collection[Tuple[str, str]]] = None,
+               on_result: Optional[Callable[[str, str, str, int, Optional[str]], None]] = None) -> dict:
+        grouped = defaultdict(dict)   # channel -> {recipient: None}: ordered, one delivery per recipient
         for account in accounts:
-            grouped[account["type"]].append(account["value"])
+            grouped[account["type"]][account["value"]] = None
+        done = set(already_sent or ())
+
+        def report(channel, recipient, status, attempts, error):
+            if on_result is None:
+                return
+            try:
+                on_result(channel, recipient, status, attempts, error)
+            except Exception:
+                logger.exception("notification result callback failed")
 
         status = {}
         for channel, recipients in grouped.items():
@@ -80,11 +97,17 @@ class NotificationService:
                 reason = "channel not supported" if sender is None else "sender not configured on the server"
                 NOTIFICATIONS.labels(channel, "skipped").inc(len(recipients))
                 status[channel] = {"status": "skipped", "sent": 0, "failed": 0, "attempts": 0, "error": reason}
+                for recipient in recipients:
+                    report(channel, recipient, "skipped", 0, reason)
                 continue
 
-            sent = failed = attempts = 0
+            sent = failed = attempts = previously = 0
             last_error = None
             for recipient in recipients:
+                if (channel, recipient) in done:
+                    sent += 1
+                    previously += 1
+                    continue
                 ok, n, error = self._deliver(channel, sender, recipient, subject, body, image_path)
                 attempts += n
                 if ok:
@@ -92,10 +115,13 @@ class NotificationService:
                 else:
                     failed += 1
                     last_error = error
+                report(channel, recipient, "sent" if ok else "failed", n, error)
             status[channel] = {
                 "status": "sent" if failed == 0 else ("failed" if sent == 0 else "partial"),
                 "sent": sent, "failed": failed, "attempts": attempts, "error": last_error,
             }
+            if previously:
+                status[channel]["already_sent"] = previously
         return status
 
     def _deliver(self, channel, sender, recipient, subject, body, image_path):
